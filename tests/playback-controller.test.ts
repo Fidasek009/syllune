@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import type { PlaybackAudio } from "../src/playback/audio.ts"
 import type { SpeechClip } from "../src/speech/protocol.ts"
 
-import { PlaybackController, type PlaybackEngine } from "../src/playback/controller.ts"
+import { PlaybackController, type PlaybackEngine, type PlaybackState } from "../src/playback/controller.ts"
 import { speechFailure } from "../src/speech/errors.ts"
 
 const clip: SpeechClip = {
@@ -56,7 +56,8 @@ function fixture(
 		audios: FakeAudio[] = [],
 		highlights: number[][] = [],
 		buffers: number[] = [],
-		audioTimes: number[] = []
+		audioTimes: number[] = [],
+		states: Readonly<PlaybackState>[] = []
 	let now = 0,
 		disposals = 0
 	const engine: PlaybackEngine = {
@@ -80,7 +81,7 @@ function fixture(
 			return output
 		},
 		{
-			change() {},
+			change: () => states.push(controller.state),
 			highlight: (start, end) => highlights.push([start, end]),
 			firstBuffer: (_, elapsed) => buffers.push(elapsed),
 			firstAudio: (_, elapsed) => audioTimes.push(elapsed),
@@ -95,6 +96,7 @@ function fixture(
 		highlights,
 		buffers,
 		audioTimes,
+		states,
 		advance: (ms: number) => {
 			now += ms
 		},
@@ -151,6 +153,43 @@ test("Play restores the voice alongside buffered audio before the next chunk bou
 	await resumed
 	await settle()
 	expect(f.inputs.at(-1)).toBe("Fourth sentence.")
+	expect(f.controller.playing).toBe(true)
+})
+
+test("exhausted audio reports preparation until the restored voice supplies the next buffer", async () => {
+	const ready = deferred<void>()
+	const synthesis = deferred<SpeechClip>()
+	let restoring = false
+	const f = fixture({
+		load: async () => {
+			if (restoring) await ready.promise
+		},
+		synthesize: async () => (restoring ? synthesis.promise : clip),
+	})
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	f.controller.pause()
+	restoring = true
+	const resumed = f.controller.play(async () => null)
+	await settle()
+	for (let index = 0; index < 3; index++) {
+		f.audios[index]!.end()
+		await settle()
+	}
+	expect(f.controller.playing).toBe(false)
+	expect(f.controller.busy).toBe(true)
+	expect(f.states.at(-1)).toEqual({ kind: "preparing", intent: "play" })
+	ready.resolve()
+	await resumed
+	await settle()
+	expect(f.controller.state).toEqual({ kind: "preparing", intent: "play" })
+	f.controller.pause()
+	synthesis.resolve(clip)
+	await settle()
+	expect(f.controller.state).toEqual({ kind: "ready", intent: "pause" })
+	expect(f.audios[3]!.paused).toBe(true)
+	f.controller.mediaPlay()
+	await settle()
 	expect(f.controller.playing).toBe(true)
 })
 

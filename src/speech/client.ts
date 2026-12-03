@@ -81,11 +81,12 @@ export class SpeechClient {
 		const epoch = this.connectionEpoch
 		const voice = this.selectedVoice
 		const port = await this.connect()
-		if (epoch !== this.connectionEpoch) throw speechFailure("cancelled")
+		if (epoch !== this.connectionEpoch || (command.type !== "cancel" && voice !== this.selectedVoice))
+			throw speechFailure("cancelled")
 		if (command.type === "synthesize" && port !== previousPort) {
 			// Ownership and the loaded voice belong to the port, not the buffered audio.
 			await this.send(port, { type: "load", voice })
-			if (epoch !== this.connectionEpoch) throw speechFailure("cancelled")
+			if (epoch !== this.connectionEpoch || voice !== this.selectedVoice) throw speechFailure("cancelled")
 		}
 		return this.send(port, command)
 	}

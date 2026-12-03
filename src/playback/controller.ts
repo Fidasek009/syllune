@@ -324,7 +324,14 @@ export class PlaybackController {
 				this.phase = { kind: "ended" }
 				this.events.highlight(0, 0)
 				this.changed()
-			} else this.startNext(current)
+			} else {
+				this.startNext(current)
+				if (!this.active && this.phase.kind === "ready") {
+					this.phase = { kind: "preparing", intent: this.phase.intent }
+					this.events.highlight(0, 0)
+					this.changed()
+				}
+			}
 			void this.fill(current)
 		}
 		return playing

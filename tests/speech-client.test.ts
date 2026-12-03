@@ -24,7 +24,7 @@ async function fixture(browser: "chrome" | "firefox") {
 	)
 	const ports: { disconnect(): void }[] = []
 	let preparations = 0
-	let beforePrepare: (() => void) | undefined
+	let beforePrepare: (() => void | Promise<void>) | undefined
 	function connect() {
 		const client = String(ports.length)
 		let receive: (response: SpeechResponse) => void = () => {}
@@ -61,7 +61,7 @@ async function fixture(browser: "chrome" | "firefox") {
 		connect,
 		async sendMessage() {
 			preparations++
-			beforePrepare?.()
+			await beforePrepare?.()
 			return { ok: true }
 		},
 	}
@@ -99,7 +99,7 @@ async function fixture(browser: "chrome" | "firefox") {
 		get preparations() {
 			return preparations
 		},
-		beforePrepare(callback: () => void) {
+		beforePrepare(callback: () => void | Promise<void>) {
 			beforePrepare = callback
 		},
 	}
@@ -140,3 +140,33 @@ test("closing while reconnecting does not load a voice or synthesize late audio"
 		f.speech.dispose()
 	}
 })
+
+for (const request of ["load", "synthesize"] as const) {
+	test(`a voice change cancels a reconnecting ${request} before loading the superseded voice`, async () => {
+		const f = await fixture("chrome")
+		const ready = Promise.withResolvers<void>()
+		try {
+			await f.speech.load("en_US-ljspeech-medium")
+			f.ports[0]!.disconnect()
+			f.beforePrepare(() => ready.promise)
+			const previous =
+				request === "load" ? f.speech.load("en_US-ljspeech-medium") : f.speech.synthesize("Superseded text.", 1)
+			const previousResult = previous.then(
+				() => "completed",
+				(error: unknown) => error,
+			)
+			const selected = f.speech.load("cs_CZ-jirka-medium")
+			ready.resolve()
+			expect(await previousResult).toMatchObject({ name: "AbortError" })
+			await selected
+			expect(f.loads).toEqual(["en_US-ljspeech-medium", "cs_CZ-jirka-medium"])
+			expect(f.inputs).toEqual([])
+			await f.speech.synthesize("Nová věta.", 1)
+			expect(f.inputs).toEqual(["Nová věta."])
+			expect(f.speech.voice).toBe("cs_CZ-jirka-medium")
+		} finally {
+			ready.resolve()
+			f.speech.dispose()
+		}
+	})
+}
