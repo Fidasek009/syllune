@@ -121,6 +121,61 @@ test("pause during preparation owns the first buffer; media play resumes once", 
 	expect(f.audios[0]!.plays).toBe(1)
 })
 
+test("Play restores the voice alongside buffered audio before the next chunk boundary", async () => {
+	const ready = deferred<void>()
+	const loads: string[] = []
+	let restoring = false
+	const f = fixture({
+		load: async (voice) => {
+			loads.push(voice)
+			if (restoring) await ready.promise
+		},
+	})
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	const active = f.audios[0]!
+	active.currentTime = 0.4
+	f.controller.pause()
+	restoring = true
+	const resumed = f.controller.play(async () => null)
+	await settle()
+	expect(loads).toEqual(["voice", "voice"])
+	expect(f.controller.playing).toBe(true)
+	expect(active.currentTime).toBe(0.4)
+	expect(active.disposed).toBe(false)
+	active.end()
+	await settle()
+	expect(f.audios[1]!.paused).toBe(false)
+	expect(f.inputs).toEqual(["First sentence. ", "Second sentence. ", "Third sentence. "])
+	ready.resolve()
+	await resumed
+	await settle()
+	expect(f.inputs.at(-1)).toBe("Fourth sentence.")
+	expect(f.controller.playing).toBe(true)
+})
+
+for (const action of ["pause", "close"] as const) {
+	test(`${action} during voice restoration prevents recovery from restarting playback`, async () => {
+		const ready = deferred<void>()
+		let restoring = false
+		const f = fixture({ load: async () => (restoring ? ready.promise : undefined) })
+		await f.controller.setScope(scope, "voice", "en", 1)
+		await settle()
+		f.controller.pause()
+		restoring = true
+		const resumed = f.controller.play(async () => null)
+		await settle()
+		f.controller[action]()
+		const plays = f.audios.map((audio) => audio.plays)
+		ready.resolve()
+		await resumed
+		await settle()
+		expect(f.controller.playing).toBe(false)
+		expect(f.audios.map((audio) => audio.plays)).toEqual(plays)
+		expect(f.controller.state).toEqual(action === "close" ? { kind: "closed" } : { kind: "ready", intent: "pause" })
+	})
+}
+
 test("a voice change while the model loads abandons the first load and plays the new voice", async () => {
 	const loads = new Map<string, ReturnType<typeof deferred<void>>>()
 	const voices: string[] = []
