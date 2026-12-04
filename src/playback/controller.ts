@@ -53,6 +53,7 @@ export class PlaybackController {
 	private scheduled: PlayingClip | undefined
 	private queue: QueuedClip[] = []
 	private generating = false
+	private voiceReady: Promise<void> = Promise.resolve()
 	private lastWord = -1
 	private consecutiveSkipped = 0
 	skippedText = false
@@ -188,8 +189,12 @@ export class PlaybackController {
 				await this.begin(restart ? 0 : this.cursor, undefined, began)
 			} else {
 				this.phase = { kind: "ready", intent: "play" }
-				if (this.active) await this.resume(current)
-				else await this.begin(this.cursor, undefined, began)
+				if (this.active) {
+					this.voiceReady = this.engine.load(this.voice)
+					void this.resume(current)
+					await this.voiceReady
+					if (current === this.epoch) void this.fill(current)
+				} else await this.begin(this.cursor, undefined, began)
 				this.changed()
 			}
 		} catch (error) {
@@ -249,7 +254,8 @@ export class PlaybackController {
 		this.phase = { kind: "preparing", intent }
 		this.changed()
 		try {
-			await this.engine.load(this.voice)
+			this.voiceReady = this.engine.load(this.voice)
+			await this.voiceReady
 			if (current === this.epoch) void this.fill(current, resumeOffset)
 		} catch (error) {
 			if (current === this.epoch) this.fail(error)
@@ -259,6 +265,7 @@ export class PlaybackController {
 		if (this.generating || current !== this.epoch) return
 		this.generating = true
 		try {
+			await this.voiceReady
 			while (current === this.epoch && this.queue.length + Number(!!this.scheduled) < 2) {
 				const index = this.active
 					? this.cursor + this.queue.length + Number(!!this.scheduled) + 1
@@ -317,7 +324,14 @@ export class PlaybackController {
 				this.phase = { kind: "ended" }
 				this.events.highlight(0, 0)
 				this.changed()
-			} else this.startNext(current)
+			} else {
+				this.startNext(current)
+				if (!this.active && this.phase.kind === "ready") {
+					this.phase = { kind: "preparing", intent: this.phase.intent }
+					this.events.highlight(0, 0)
+					this.changed()
+				}
+			}
 			void this.fill(current)
 		}
 		return playing

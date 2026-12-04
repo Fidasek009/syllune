@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import type { PlaybackAudio } from "../src/playback/audio.ts"
 import type { SpeechClip } from "../src/speech/protocol.ts"
 
-import { PlaybackController, type PlaybackEngine } from "../src/playback/controller.ts"
+import { PlaybackController, type PlaybackEngine, type PlaybackState } from "../src/playback/controller.ts"
 import { speechFailure } from "../src/speech/errors.ts"
 
 const clip: SpeechClip = {
@@ -56,7 +56,8 @@ function fixture(
 		audios: FakeAudio[] = [],
 		highlights: number[][] = [],
 		buffers: number[] = [],
-		audioTimes: number[] = []
+		audioTimes: number[] = [],
+		states: Readonly<PlaybackState>[] = []
 	let now = 0,
 		disposals = 0
 	const engine: PlaybackEngine = {
@@ -80,7 +81,7 @@ function fixture(
 			return output
 		},
 		{
-			change() {},
+			change: () => states.push(controller.state),
 			highlight: (start, end) => highlights.push([start, end]),
 			firstBuffer: (_, elapsed) => buffers.push(elapsed),
 			firstAudio: (_, elapsed) => audioTimes.push(elapsed),
@@ -95,6 +96,7 @@ function fixture(
 		highlights,
 		buffers,
 		audioTimes,
+		states,
 		advance: (ms: number) => {
 			now += ms
 		},
@@ -120,6 +122,98 @@ test("pause during preparation owns the first buffer; media play resumes once", 
 	await settle()
 	expect(f.audios[0]!.plays).toBe(1)
 })
+
+test("Play restores the voice alongside buffered audio before the next chunk boundary", async () => {
+	const ready = deferred<void>()
+	const loads: string[] = []
+	let restoring = false
+	const f = fixture({
+		load: async (voice) => {
+			loads.push(voice)
+			if (restoring) await ready.promise
+		},
+	})
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	const active = f.audios[0]!
+	active.currentTime = 0.4
+	f.controller.pause()
+	restoring = true
+	const resumed = f.controller.play(async () => null)
+	await settle()
+	expect(loads).toEqual(["voice", "voice"])
+	expect(f.controller.playing).toBe(true)
+	expect(active.currentTime).toBe(0.4)
+	expect(active.disposed).toBe(false)
+	active.end()
+	await settle()
+	expect(f.audios[1]!.paused).toBe(false)
+	expect(f.inputs).toEqual(["First sentence. ", "Second sentence. ", "Third sentence. "])
+	ready.resolve()
+	await resumed
+	await settle()
+	expect(f.inputs.at(-1)).toBe("Fourth sentence.")
+	expect(f.controller.playing).toBe(true)
+})
+
+test("exhausted audio reports preparation until the restored voice supplies the next buffer", async () => {
+	const ready = deferred<void>()
+	const synthesis = deferred<SpeechClip>()
+	let restoring = false
+	const f = fixture({
+		load: async () => {
+			if (restoring) await ready.promise
+		},
+		synthesize: async () => (restoring ? synthesis.promise : clip),
+	})
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	f.controller.pause()
+	restoring = true
+	const resumed = f.controller.play(async () => null)
+	await settle()
+	for (let index = 0; index < 3; index++) {
+		f.audios[index]!.end()
+		await settle()
+	}
+	expect(f.controller.playing).toBe(false)
+	expect(f.controller.busy).toBe(true)
+	expect(f.states.at(-1)).toEqual({ kind: "preparing", intent: "play" })
+	ready.resolve()
+	await resumed
+	await settle()
+	expect(f.controller.state).toEqual({ kind: "preparing", intent: "play" })
+	f.controller.pause()
+	synthesis.resolve(clip)
+	await settle()
+	expect(f.controller.state).toEqual({ kind: "ready", intent: "pause" })
+	expect(f.audios[3]!.paused).toBe(true)
+	f.controller.mediaPlay()
+	await settle()
+	expect(f.controller.playing).toBe(true)
+})
+
+for (const action of ["pause", "close"] as const) {
+	test(`${action} during voice restoration prevents recovery from restarting playback`, async () => {
+		const ready = deferred<void>()
+		let restoring = false
+		const f = fixture({ load: async () => (restoring ? ready.promise : undefined) })
+		await f.controller.setScope(scope, "voice", "en", 1)
+		await settle()
+		f.controller.pause()
+		restoring = true
+		const resumed = f.controller.play(async () => null)
+		await settle()
+		f.controller[action]()
+		const plays = f.audios.map((audio) => audio.plays)
+		ready.resolve()
+		await resumed
+		await settle()
+		expect(f.controller.playing).toBe(false)
+		expect(f.audios.map((audio) => audio.plays)).toEqual(plays)
+		expect(f.controller.state).toEqual(action === "close" ? { kind: "closed" } : { kind: "ready", intent: "pause" })
+	})
+}
 
 test("a voice change while the model loads abandons the first load and plays the new voice", async () => {
 	const loads = new Map<string, ReturnType<typeof deferred<void>>>()

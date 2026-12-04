@@ -6,6 +6,11 @@ import { type SpeechDiagnostics, speechDiagnostics } from "./diagnostics.ts"
 import { SPEECH_REQUEST_TIMEOUT_MS, speechFailure } from "./errors.ts"
 import { sendSpeechHost, SPEECH_CLIENT_PORT } from "./host-protocol.ts"
 
+type SpeechCommand =
+	| Omit<Extract<SpeechRequest, { type: "load" }>, "id">
+	| Omit<Extract<SpeechRequest, { type: "synthesize" }>, "id">
+	| { type: "cancel" }
+
 // Firefox extension frames can receive typed arrays from another JS realm.
 function isPcm(value: unknown): value is Float32Array<ArrayBuffer> {
 	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
@@ -71,14 +76,22 @@ export class SpeechClient {
 		})
 		return port
 	}
-	private async request(
-		command:
-			| Omit<Extract<SpeechRequest, { type: "load" }>, "id">
-			| Omit<Extract<SpeechRequest, { type: "synthesize" }>, "id">
-			| { type: "cancel" },
-	) {
-		const port = await this.connect(),
-			id = ++this.sequence
+	private async request(command: SpeechCommand) {
+		const previousPort = this.port
+		const epoch = this.connectionEpoch
+		const voice = this.selectedVoice
+		const port = await this.connect()
+		if (epoch !== this.connectionEpoch || (command.type !== "cancel" && voice !== this.selectedVoice))
+			throw speechFailure("cancelled")
+		if (command.type === "synthesize" && port !== previousPort) {
+			// Ownership and the loaded voice belong to the port, not the buffered audio.
+			await this.send(port, { type: "load", voice })
+			if (epoch !== this.connectionEpoch || voice !== this.selectedVoice) throw speechFailure("cancelled")
+		}
+		return this.send(port, command)
+	}
+	private send(port: Browser.runtime.Port, command: SpeechCommand) {
+		const id = ++this.sequence
 		return new Promise<SpeechResponse>((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.pending.delete(id)
@@ -99,7 +112,7 @@ export class SpeechClient {
 		await this.request({ type: "load", voice })
 	}
 	async synthesize(text: string, speed: number): Promise<SpeechClip> {
-		if (!this.port || !this.selectedVoice) throw speechFailure("transport")
+		if (!this.selectedVoice) throw speechFailure("transport")
 		const { clip } = await this.request({ type: "synthesize", text, speed })
 		if (
 			!clip ||
