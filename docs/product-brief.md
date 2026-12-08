@@ -71,7 +71,7 @@ The user likes the idea of multiple workers. Treat this as architectural interes
 
 ## Remaining questions
 
-1. What extraction behavior is expected for captions, citations, headers/footers, bibliography, tables, and formulas in the thesis PDF? Correct reading order and no dropped prose remain fundamental.
+1. What extraction behavior is expected for citations, bibliography, tables, and formulas in the thesis PDF? The PDF decoration decision below covers headers, footers, captions and footnotes. Correct reading order and no dropped prose remain fundamental.
 2. What playback-speed range does the user actually need? Performance must be measured at those speeds.
 3. Should model deletion stop an active reading session using that model? The current implementation invalidates the loaded model.
 4. Public Chrome Web Store/listed AMO distribution is confirmed; private-browsing behavior remains open.
@@ -121,6 +121,12 @@ Pressing Play after a selection finishes continues with the text after the selec
 ## PDF selections are read in Syllune's reader — 2026-11-24
 
 Chrome and Firefox expose only the selected string from their built-in PDF viewers, never the page or coordinates of the selection, and neither viewer can be scripted. Syllune no longer maps that string back into the document. A PDF opened from the native viewer opens the extension's reader tab, and only selections made there are read, so a selection cannot resolve to a different occurrence of the same text. Selecting in the native viewer and having that selection read directly is not supported.
+
+## PDF decoration filtering confirmed 2026-12-08
+
+Automatically skip clearly detected PDF headers, footers and page numbers during whole-document reading and continuation. Keep the PDF visually unchanged and always read explicitly selected text, including a selected header. Preserve headings, captions, footnotes and uncertain text without adding a setting.
+
+The conservative implementation checks isolated lines in the outer 8% of the page. A header or footer needs matching text at a similar height on at least three pages, including alternating-page headers. Isolated bottom-edge Arabic numbers and explicit `Page 2` or `2 / 10` labels do not need repetition. Rotated layouts and closely spaced margin lines stay readable. This deliberately leaves some decoration in place rather than guessing and dropping prose.
 
 ## Reading polish and recovery — 2026-11-01
 
