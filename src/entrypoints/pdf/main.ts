@@ -17,6 +17,7 @@ import { sourceChangedMessage } from "../../reading/messages.ts"
 import { normalizeDocument } from "../../reading/normalize.ts"
 import { fetchPdf } from "../../reading/pdf-access.ts"
 import { isPdfCommand, type PdfCommand } from "../../reading/pdf-control.ts"
+import { pdfMarginLines, pdfReadingDocument, type PdfReadingPage } from "../../reading/pdf-decorations.ts"
 import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "../../reading/pdf-links.ts"
 import { continuationStart, selectionBounds, sliceDocument } from "../../reading/selection.ts"
 import { ReaderSession } from "../../reading/session.ts"
@@ -722,18 +723,23 @@ window.addEventListener(
 )
 
 /** Read page text in order, creating page shells as needed. */
-async function collectPages(from: number, onPage?: (number: number, total: number) => void) {
+async function collectPages(from: number, onPage?: (number: number, total: number) => void, offset = 0) {
 	const pdf = await documentReady.promise
-	const parts: ReadingDocument[] = []
-	for (let number = from; number <= pdf.numPages; number++) {
+	const parts: PdfReadingPage[] = []
+	// Include nearby preceding pages so a continuation can recognize alternating headers.
+	const context = Math.max(1, from - 4)
+	for (let number = context; number <= pdf.numPages; number++) {
 		if (!alive) throw new Error("This PDF reader has closed.")
 		onPage?.(number, pdf.numPages)
 		const state = await pageThrough(number)
-		await ensureContent(state)
-		parts.push(pageDocument(state))
+		const content = await ensureContent(state)
+		parts.push({
+			document: pageDocument(state),
+			margins: pdfMarginLines(content, state.runs, state.page.getViewport({ scale: 1 })),
+		})
 		await yieldToMain()
 	}
-	return concatDocuments(parts)
+	return pdfReadingDocument(parts, from - context, offset)
 }
 
 /** Build the full reading text only when the whole PDF is the requested scope. */
@@ -762,8 +768,7 @@ function articleDocument(): Promise<ReadingDocument> {
 
 /** The rest of the PDF after the given offset in one page, or undefined at the end. */
 async function continuationDocument(pageNumber: number, offset: number): Promise<ReadingDocument | undefined> {
-	const source = await collectPages(pageNumber)
-	const next = normalizeDocument(sliceDocument(source, offset, source.text.length), true)
+	const next = normalizeDocument(await collectPages(pageNumber, undefined, offset), true)
 	return next.text.trim() ? next : undefined
 }
 
