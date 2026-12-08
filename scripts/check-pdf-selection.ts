@@ -127,7 +127,7 @@ async function checkPdfSelectionInBrowser() {
 	await read("article")
 	element<HTMLDivElement>("#pages").dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }))
 	if ((await selectedText()) !== null) throw Error("Consumed selection was reused")
-	const select = async (from: number, to: number, fromPlay = false) => {
+	const select = async (from: number, to: number, fromPlay = false, continuous = false) => {
 		await read("article")
 		await host({ session, command: "highlight", start: from, end: to })
 		const marked = CSS.highlights.get("read-aloud-current-word")
@@ -142,8 +142,14 @@ async function checkPdfSelectionInBrowser() {
 		if (fromPlay) await host({ session, command: "selection" })
 		else await read("selection")
 		const actual = await documentText()
-		if (actual !== full.slice(from, to)) throw Error("PDF selection lost text or layout separators")
+		if (actual !== full.slice(from, continuous ? undefined : to))
+			throw Error("PDF selection lost text, layout separators, or its reading scope")
 		return actual
+	}
+	for (const fromPlay of [false, true]) {
+		await select(start, start + "Molecular".length, fromPlay, true)
+		await select(start, start + 1, fromPlay, true)
+		await select(start, start + "Molecular dynamics".length, fromPlay)
 	}
 	const text = await select(start, end)
 	const expectedSentence =
@@ -182,7 +188,7 @@ async function checkPdfSelectionInBrowser() {
 	const domain = "Consensus.app",
 		domainStart = full.indexOf(domain)
 	if (domainStart < 0) throw Error("Domain fixture not found")
-	if ((await select(domainStart, domainStart + domain.length, true)) !== domain)
+	if (!(await select(domainStart, domainStart + domain.length, true, true)).startsWith(domain))
 		throw Error("PDF selection changed a genuine domain dot")
 	const acknowledgements = full.indexOf("Acknowledgements")
 	const crossStart = full.indexOf("This work was supported", acknowledgements)
@@ -414,6 +420,7 @@ async function checkPdfSelectionInBrowser() {
 		abstractCharacters: text.length,
 		sentenceSpacing: true,
 		exactSelection: true,
+		singleWordContinues: true,
 		highlighted: "This",
 		emptySelectionRejected: true,
 		playSelection: true,

@@ -19,7 +19,7 @@ import { fetchPdf } from "../../reading/pdf-access.ts"
 import { isPdfCommand, type PdfCommand } from "../../reading/pdf-control.ts"
 import { pdfMarginLines, pdfReadingDocument, type PdfReadingPage } from "../../reading/pdf-decorations.ts"
 import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "../../reading/pdf-links.ts"
-import { continuationStart, selectionBounds, sliceDocument } from "../../reading/selection.ts"
+import { continuationStart, selectionBounds, selectionContinues, sliceDocument } from "../../reading/selection.ts"
 import { ReaderSession } from "../../reading/session.ts"
 import { parsePdfReaders, readingKeys } from "../../reading/state.ts"
 import "pdfjs-dist/web/pdf_viewer.css"
@@ -55,7 +55,7 @@ interface PdfTextRun extends TextRun {
 }
 type Continuation = () => Promise<ReadingDocument | undefined>
 interface ReadingScope {
-	document: ReadingDocument
+	document: () => Promise<ReadingDocument>
 	continuation: Continuation | undefined
 }
 type PageTextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>
@@ -355,9 +355,16 @@ function selectedDocument(range: Range): ReadingScope | undefined {
 	}
 	const source = pageDocuments(bounds.from, bounds.to)
 	const selection = selectionBounds(source, range)
+	const selected = normalizeDocument(sliceDocument(source, selection.start, selection.end), true)
+	if (selectionContinues(selected.text)) {
+		return {
+			document: async () => (await continuationDocument(bounds.from, selection.start)) ?? selected,
+			continuation: undefined,
+		}
+	}
 	const endPageLength = pageStates[bounds.to - 1]!.text.length
 	return {
-		document: normalizeDocument(sliceDocument(source, selection.start, selection.end), true),
+		document: async () => selected,
 		continuation: () =>
 			continuationDocument(bounds.to, continuationStart(source.text.length, endPageLength, selection.end)),
 	}
@@ -399,11 +406,11 @@ async function takeSelection(): Promise<ReadingScope | undefined> {
 	if (selection?.toString().trim() && selection.rangeCount) {
 		const range = selection.getRangeAt(0)
 		selection.removeAllRanges()
-		if (wholeDocumentSelection(range)) return { document: await articleDocument(), continuation: undefined }
+		if (wholeDocumentSelection(range)) return { document: articleDocument, continuation: undefined }
 		return selectedDocument(range)
 	}
 	selection?.removeAllRanges()
-	if (whole) return { document: await articleDocument(), continuation: undefined }
+	if (whole) return { document: articleDocument, continuation: undefined }
 	if (failure) throw new Error(failure)
 	return captured
 }
@@ -525,7 +532,7 @@ async function start(mode: "article" | "selection"): Promise<void> {
 		const selected = await takeSelection()
 		if (!selected) throw new Error("Select some PDF text first.")
 		next = selected.continuation
-		return selected.document
+		return selected.document()
 	})
 	if (!started || !alive) return
 	continuation = next
@@ -587,8 +594,9 @@ window.readAloudHost = createReaderDispatcher({
 	async selection() {
 		const revision = session.revision
 		const scope = await takeSelection()
+		const source = await scope?.document()
 		if (scope && session.isCurrent(revision)) continuation = scope.continuation
-		return scope?.document
+		return source
 	},
 	async continuation() {
 		const build = continuation

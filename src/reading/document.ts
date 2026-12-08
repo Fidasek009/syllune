@@ -12,7 +12,7 @@ export interface ReadingDocument {
 	text: string
 	runs: TextRun[]
 }
-/** A live DOM position at the end of a selection. */
+/** A live DOM position in the reading source. */
 export interface ReadingPoint {
 	container: Node
 	offset: number
@@ -109,12 +109,14 @@ export function captureDocument(mode: "selection" | "article"): ReadingDocument 
 	return captured
 }
 
-/** The end of the current selection, before the page removes it. */
-export function selectionPoint(): ReadingPoint | undefined {
+/** A boundary of the current selection, before the page removes it. */
+export function selectionPoint(boundary: "start" | "end" = "end"): ReadingPoint | undefined {
 	const selection = window.getSelection()
 	if (!selection?.rangeCount) return undefined
 	const range = selection.getRangeAt(0)
-	return { container: range.endContainer, offset: range.endOffset }
+	return boundary === "start"
+		? { container: range.startContainer, offset: range.startOffset }
+		: { container: range.endContainer, offset: range.endOffset }
 }
 
 /** The article text after a previous selection; undefined when nothing readable remains. */

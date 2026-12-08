@@ -15,6 +15,7 @@ import {
 import { currentWordHighlight, paintReaderHighlight } from "../reading/layout.ts"
 import { isStartReadingMessage, readingMessages, sourceChangedMessage } from "../reading/messages.ts"
 import { isEmbeddedPdfUrl } from "../reading/pdf-embed.ts"
+import { selectionContinues } from "../reading/selection.ts"
 import { ReaderSession } from "../reading/session.ts"
 
 import currentWordStyle from "../reading/current-word.css?inline"
@@ -59,9 +60,11 @@ export default defineContentScript({
 		}
 		const captureSelection = () => {
 			const selected = captureDocument("selection")
-			const point = selectionPoint()
+			const continuous = selectionContinues(selected.text)
+			const point = selectionPoint(continuous ? "start" : "end")
+			const source = continuous && point ? (captureContinuation(point) ?? selected) : selected
 			window.getSelection()?.removeAllRanges()
-			return { selected, point }
+			return { selected: source, point: continuous ? undefined : point }
 		}
 		const dispatch = createReaderDispatcher({
 			session,

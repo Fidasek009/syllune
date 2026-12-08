@@ -2,6 +2,15 @@ import { overlappingRuns, type ReadingDocument } from "./document.ts"
 import { projectRun } from "./runs.ts"
 
 const nodeIndexes = new WeakMap<ReadingDocument, WeakMap<Text, { first: number; last: number }>>()
+const words = new Intl.Segmenter(undefined, { granularity: "word" })
+
+export function selectionContinues(text: string): boolean {
+	let count = 0
+	for (const part of words.segment(text)) {
+		if (part.isWordLike && ++count > 1) return false
+	}
+	return true
+}
 
 function selectionRuns(source: ReadingDocument, range: Range) {
 	if (typeof Text === "undefined" || !(range.startContainer instanceof Text) || !(range.endContainer instanceof Text))
