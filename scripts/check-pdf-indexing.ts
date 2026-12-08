@@ -11,6 +11,12 @@ type IndexingWindow = Window & { __pdfIndexingGate?: IndexingGate }
 /** Test copy only: hold later PDF.js text requests while keeping the first page usable. */
 function installIndexingGate() {
 	if (!new URLSearchParams(location.search).has("probeIndexing")) return
+	window.addEventListener("error", (event) => {
+		document.documentElement.dataset.probeError = event.message
+	})
+	window.addEventListener("unhandledrejection", (event) => {
+		document.documentElement.dataset.probeError = String(event.reason)
+	})
 	const waiting: (() => void)[] = []
 	let released = false
 	const gate: IndexingGate = {
@@ -108,11 +114,9 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 			throw new Error("Reading scope does not match the selected text during indexing")
 	}
 	gate.release()
-	const deadline = performance.now() + 15000
-	while (document.querySelectorAll(".pdf-page").length < 60 && performance.now() < deadline)
-		await new Promise<void>((resolve) => setTimeout(resolve, 25))
 	await new Promise<void>((resolve) => setTimeout(resolve, 100))
-	if (document.querySelectorAll(".pdf-page").length !== 60) throw new Error("PDF indexing did not finish after release")
+	if (document.querySelectorAll(".pdf-page").length === 60)
+		throw new Error("Superseded PDF indexing kept preparing pages")
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
 	if (mode === "missing") {
 		if (frame) throw new Error("A rejected selection silently started the whole PDF after indexing")

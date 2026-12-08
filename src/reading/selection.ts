@@ -1,4 +1,10 @@
-import { overlappingRuns, type ReadingDocument } from "./document.ts"
+import {
+	captureContinuation,
+	captureDocument,
+	overlappingRuns,
+	type ReadingDocument,
+	selectionPoint,
+} from "./document.ts"
 import { projectRun } from "./runs.ts"
 
 const nodeIndexes = new WeakMap<ReadingDocument, WeakMap<Text, { first: number; last: number }>>()
@@ -6,10 +12,27 @@ const words = new Intl.Segmenter(undefined, { granularity: "word" })
 
 export function selectionContinues(text: string): boolean {
 	let count = 0
+	let end = 0
 	for (const part of words.segment(text)) {
-		if (part.isWordLike && ++count > 1) return false
+		if (!part.isWordLike) continue
+		if (!count || !/^[-\u2010\u2011]+$/u.test(text.slice(end, part.index))) count++
+		if (count > 1) return false
+		end = part.index + part.segment.length
 	}
 	return true
+}
+
+export function captureWebSelection() {
+	const selected = captureDocument("selection")
+	const continuous = selectionContinues(selected.text)
+	const point = selectionPoint()
+	const part = continuous && point ? captureContinuation(point, selected) : undefined
+	window.getSelection()?.removeAllRanges()
+	return {
+		selected: part?.document ?? selected,
+		point: continuous ? undefined : point,
+		next: part?.next,
+	}
 }
 
 function selectionRuns(source: ReadingDocument, range: Range) {

@@ -27,6 +27,7 @@
 		"probe:native:chrome": "bun scripts/probe-native-entry-chrome.ts",
 		"probe:native:firefox": "bun scripts/probe-native-entry-firefox.ts",
 		"probe:pdf": "bun scripts/probe-pdf.ts",
+		"probe:continuous": "bun scripts/probe-continuous-reading.ts",
 		"probe:previews": "bun scripts/probe-previews.ts",
 		"probe:pdf:speech": "PDF_CHECK_SPEECH=1 bun scripts/probe-pdf.ts",
 		"lint:workflows": "bun scripts/lint-workflows.ts",

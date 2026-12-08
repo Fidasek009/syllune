@@ -4,6 +4,7 @@ import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist"
 import { browser } from "wxt/browser"
 
 import { isExtensionBackgroundSender } from "../../extension/sender.ts"
+import { readingPartEnd } from "../../reading/chunks.ts"
 import { createReaderDispatcher } from "../../reading/dispatch.ts"
 import {
 	concatDocuments,
@@ -13,6 +14,7 @@ import {
 	type TextRun,
 } from "../../reading/document.ts"
 import { currentWordHighlight, paintReaderHighlight } from "../../reading/layout.ts"
+import { readingPartCharacters } from "../../reading/limits.ts"
 import { sourceChangedMessage } from "../../reading/messages.ts"
 import { normalizeDocument } from "../../reading/normalize.ts"
 import { fetchPdf } from "../../reading/pdf-access.ts"
@@ -41,8 +43,9 @@ let allowStart = true
 let pendingSelection: ReadingScope | undefined
 let pendingSelectionError: string | undefined
 let pendingWholeDocument = false
-/** Builds the remainder of the document after the scope that just finished. */
+/** Builds the first portion after a bounded selection finishes. */
 let continuation: Continuation | undefined
+let extensionPoint: { page: number; offset: number } | undefined
 const ownTab = browser.tabs.getCurrent().then((tab) => (tabId = tab?.id))
 
 // The document promise lets an explicit command wait for startup without
@@ -57,6 +60,7 @@ type Continuation = () => Promise<ReadingDocument | undefined>
 interface ReadingScope {
 	document: () => Promise<ReadingDocument>
 	continuation: Continuation | undefined
+	extension?: { page: number; offset: number } | undefined
 }
 type PageTextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>
 interface PageState {
@@ -84,8 +88,9 @@ const renderers = new Map<Element, PageState>()
 /** Pages are created in order; index 0 is page 1. */
 const pageStates: PageState[] = []
 let nextPage: Promise<PageState> | undefined
-let articlePromise: Promise<ReadingDocument> | undefined
+let articleSource: ReadingDocument | undefined
 let articleBuilt = false
+let pageCount = 0
 
 function yieldToMain() {
 	const runtime = globalThis as {
@@ -357,9 +362,21 @@ function selectedDocument(range: Range): ReadingScope | undefined {
 	const selection = selectionBounds(source, range)
 	const selected = normalizeDocument(sliceDocument(source, selection.start, selection.end), true)
 	if (selectionContinues(selected.text)) {
+		const end = readingPartEnd(source.text, selection.start, readingPartCharacters, selection.end)
+		const offset = continuationStart(source.text.length, pageStates[bounds.to - 1]!.text.length, end)
+		const extension =
+			end < source.text.length
+				? { page: bounds.to, offset }
+				: bounds.to < pageCount
+					? { page: bounds.to + 1, offset: 0 }
+					: undefined
 		return {
-			document: async () => (await continuationDocument(bounds.from, selection.start)) ?? selected,
+			document: async () => ({
+				...normalizeDocument(sliceDocument(source, selection.start, end), true),
+				more: !!extension,
+			}),
 			continuation: undefined,
+			extension,
 		}
 	}
 	const endPageLength = pageStates[bounds.to - 1]!.text.length
@@ -397,7 +414,7 @@ function captureSelection() {
 	}
 }
 
-async function takeSelection(): Promise<ReadingScope | undefined> {
+function takeSelection(): ReadingScope | undefined {
 	const selection = getSelection()
 	const captured = pendingSelection
 	const failure = pendingSelectionError
@@ -500,6 +517,7 @@ function clearMapping() {
 function stop() {
 	clearMapping()
 	continuation = undefined
+	extensionPoint = undefined
 	session.close()
 	frame?.remove()
 	frame = undefined
@@ -522,20 +540,29 @@ async function start(mode: "article" | "selection"): Promise<void> {
 	// Any explicit request supersedes startup, including a rejected selection.
 	allowStart = false
 	let next: Continuation | undefined
-	const started = await session.start(async () => {
-		if (mode === "article") {
-			const source = await articleDocument()
-			if (!source.text.trim()) throw new Error("This PDF has no readable text layer.")
-			next = undefined
-			return source
-		}
-		const selected = await takeSelection()
-		if (!selected) throw new Error("Select some PDF text first.")
-		next = selected.continuation
-		return selected.document()
-	})
+	let extension: ReadingScope["extension"]
+	const request = session.revision + 1
+	const started = await session
+		.start(async () => {
+			if (mode === "article") {
+				const source = await articleDocument()
+				if (!source.text.trim()) throw new Error("This PDF has no readable text layer.")
+				next = undefined
+				return source
+			}
+			const selected = takeSelection()
+			if (!selected) throw new Error("Select some PDF text first.")
+			next = selected.continuation
+			extension = selected.extension
+			return selected.document()
+		})
+		.catch((error: unknown) => {
+			if (session.isCurrent(request)) throw error
+			return false
+		})
 	if (!started || !alive) return
 	continuation = next
+	extensionPoint = extension
 	clearMapping()
 	status.textContent = ""
 	status.setAttribute("aria-live", "polite")
@@ -591,17 +618,26 @@ browser.runtime.onMessage.addListener((message: unknown, sender) => {
 
 window.readAloudHost = createReaderDispatcher({
 	session,
-	async selection() {
-		const revision = session.revision
-		const scope = await takeSelection()
-		const source = await scope?.document()
-		if (scope && session.isCurrent(revision)) continuation = scope.continuation
-		return source
+	selection() {
+		const scope = takeSelection()
+		if (!scope) return undefined
+		return async () => {
+			const revision = session.revision
+			const source = await scope.document()
+			if (session.isCurrent(revision)) {
+				continuation = scope.continuation
+				extensionPoint = scope.extension
+			}
+			return source
+		}
 	},
 	async continuation() {
 		const build = continuation
 		continuation = undefined
 		return build ? await build() : undefined
+	},
+	extend() {
+		return extensionPoint ? continuationDocument(extensionPoint.page, extensionPoint.offset) : undefined
 	},
 	replaced: clearMapping,
 	close: stop,
@@ -731,53 +767,86 @@ window.addEventListener(
 )
 
 /** Read page text in order, creating page shells as needed. */
-async function collectPages(from: number, onPage?: (number: number, total: number) => void, offset = 0) {
+async function collectPages(from: number, onPage?: (number: number, total: number) => void) {
+	const revision = session.revision
 	const pdf = await documentReady.promise
 	const parts: PdfReadingPage[] = []
-	// Include nearby preceding pages so a continuation can recognize alternating headers.
-	const context = Math.max(1, from - 4)
-	for (let number = context; number <= pdf.numPages; number++) {
+	for (let number = from; number <= pdf.numPages; number++) {
 		if (!alive) throw new Error("This PDF reader has closed.")
+		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
 		onPage?.(number, pdf.numPages)
 		const state = await pageThrough(number)
 		const content = await ensureContent(state)
+		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
 		parts.push({
 			document: pageDocument(state),
 			margins: pdfMarginLines(content, state.runs, state.page.getViewport({ scale: 1 })),
 		})
 		await yieldToMain()
 	}
-	return pdfReadingDocument(parts, from - context, offset)
+	return pdfReadingDocument(parts)
 }
 
 /** Build the full reading text only when the whole PDF is the requested scope. */
-function articleDocument(): Promise<ReadingDocument> {
-	return (articlePromise ??= (async () => {
-		const reading = normalizeDocument(
-			await collectPages(1, (number, total) => {
-				if (!frame) {
-					status.setAttribute("aria-live", "off")
-					status.textContent = `Preparing text · ${number} of ${total} pages`
-				}
-			}),
-			true,
-		)
-		articleBuilt = true
-		if (!frame) {
-			status.textContent = ""
-			status.setAttribute("aria-live", "polite")
-		}
-		return reading
-	})().catch((error) => {
-		articlePromise = undefined
-		throw error
-	}))
+async function articleDocument(): Promise<ReadingDocument> {
+	if (articleSource) return articleSource
+	const revision = session.revision
+	const reading = normalizeDocument(
+		await collectPages(1, (number, total) => {
+			if (!frame) {
+				status.setAttribute("aria-live", "off")
+				status.textContent = `Preparing text · ${number} of ${total} pages`
+			}
+		}),
+		true,
+	)
+	if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
+	articleBuilt = true
+	articleSource = reading
+	if (!frame) {
+		status.textContent = ""
+		status.setAttribute("aria-live", "polite")
+	}
+	return reading
 }
 
-/** The rest of the PDF after the given offset in one page, or undefined at the end. */
+/** Use cached margin context without extracting pages behind the continuation. */
+function readingPageSlice(state: PageState, start: number, end: number): ReadingDocument {
+	const parts: PdfReadingPage[] = []
+	for (const context of pageStates.slice(Math.max(0, state.number - 5), state.number)) {
+		if (!context.content) continue
+		const source = pageDocument(context)
+		parts.push({
+			document: context === state ? sliceDocument(source, 0, end) : source,
+			margins: pdfMarginLines(context.content, context.runs, context.page.getViewport({ scale: 1 })),
+		})
+	}
+	return pdfReadingDocument(parts, parts.length - 1, start)
+}
+
+/** One following PDF portion, with a cursor for subsequent extension. */
 async function continuationDocument(pageNumber: number, offset: number): Promise<ReadingDocument | undefined> {
-	const next = normalizeDocument(await collectPages(pageNumber, undefined, offset), true)
-	return next.text.trim() ? next : undefined
+	const revision = session.revision
+	const pdf = await documentReady.promise
+	for (let number = pageNumber; number <= pdf.numPages; number++) {
+		if (!alive || !session.isCurrent(revision)) return undefined
+		const state = await pageThrough(number)
+		await ensureContent(state)
+		if (!alive || !session.isCurrent(revision)) return undefined
+		const source = pageDocument(state)
+		const start = number === pageNumber ? offset : 0
+		const end = readingPartEnd(source.text, start)
+		const next = normalizeDocument(readingPageSlice(state, start, end), true)
+		extensionPoint =
+			end < source.text.length
+				? { page: number, offset: end }
+				: number < pdf.numPages
+					? { page: number + 1, offset: 0 }
+					: undefined
+		if (next.text.trim()) return { ...next, more: !!extensionPoint }
+	}
+	extensionPoint = undefined
+	return undefined
 }
 
 async function load() {
@@ -852,6 +921,7 @@ async function load() {
 			throw new Error("This document is not a readable PDF. Open a PDF and try again.")
 		throw error
 	})
+	pageCount = pdf.numPages
 	documentReady.resolve(pdf)
 	// The opening page is the viewer and the first surface that can take a selection.
 	const first = await pageThrough(1)

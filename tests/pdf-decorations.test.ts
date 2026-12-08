@@ -5,6 +5,7 @@ import { expect, test } from "bun:test"
 import { type ReadingDocument, type TextRun } from "../src/reading/document.ts"
 import { normalizeDocument } from "../src/reading/normalize.ts"
 import { pdfMarginLines, pdfReadingDocument } from "../src/reading/pdf-decorations.ts"
+import { sliceDocument } from "../src/reading/selection.ts"
 
 const viewport = {
 	height: 800,
@@ -126,6 +127,10 @@ test("continuation uses raw page offsets while explicit selection sources remain
 	expect(raw.text).toBe("Running header\nBefore. After.\nRunning footer\n\n")
 	expect(raw.runs.map((run) => run.node.data)).toEqual(["Running header", "Before. After.", "Running footer"])
 	expect(pdfReadingDocument(pages, 2, raw.text.length).text).toBe("")
+	const end = raw.text.indexOf("After.")
+	const portion = [...pages.slice(0, 2), { ...pages[2]!, document: sliceDocument(raw, 0, end) }]
+	expect(normalizeDocument(pdfReadingDocument(portion, 2), true).text.trim()).toBe("Before.")
+	expect(pdfReadingDocument(portion, 2, end).text).toBe("")
 })
 
 test("matching text at different edges or different heights is not treated as a repeated header", () => {

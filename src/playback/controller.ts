@@ -27,6 +27,11 @@ export interface PlaybackEvents {
 	highlight(start: number, end: number): void
 	firstBuffer(diagnostics: SpeechDiagnostics, elapsed: number): void
 	firstAudio(diagnostics: SpeechDiagnostics, elapsed: number): void
+	extend?(offset: number): Promise<PlaybackText>
+}
+export interface PlaybackText {
+	text: string | null
+	more?: boolean
 }
 interface QueuedClip {
 	clip: SpeechClip
@@ -36,7 +41,7 @@ interface QueuedClip {
 interface PlayingClip extends QueuedClip {
 	audio: PlaybackAudio
 }
-const noContinuation = async () => null
+const noContinuation = async (): Promise<PlaybackText> => ({ text: null })
 
 /** Owns one listening scope. DOM, preferences, transport and native audio stay at its boundaries. */
 export class PlaybackController {
@@ -49,6 +54,10 @@ export class PlaybackController {
 	private volume = 1
 	private cursor = 0
 	private epoch = 0
+	private scopeRevision = 0
+	private more = false
+	private extending: Promise<void> | undefined
+	private selectionPending: Promise<void> | undefined
 	private active: PlayingClip | undefined
 	private scheduled: PlayingClip | undefined
 	private queue: QueuedClip[] = []
@@ -104,6 +113,9 @@ export class PlaybackController {
 	prepare() {
 		if (this.closed) return
 		this.halt()
+		this.scopeRevision++
+		this.more = false
+		this.extending = undefined
 		// Drop the old scope; initialization supplies the next one.
 		this.text = ""
 		this.chunks = []
@@ -121,7 +133,10 @@ export class PlaybackController {
 		this.speed = speed
 		for (const item of [this.active, this.scheduled]) if (item) item.audio.playbackRate = speed
 	}
-	async setScope(text: string, voice: string, language: string, speed: number, startedAt = this.now()) {
+	async setScope(text: string, voice: string, language: string, speed: number, startedAt = this.now(), more = false) {
+		this.scopeRevision++
+		this.more = more
+		this.extending = undefined
 		this.text = text
 		this.voice = voice
 		this.language = language
@@ -154,7 +169,7 @@ export class PlaybackController {
 		this.active?.audio.pause()
 		this.changed()
 	}
-	async play(selection: () => Promise<string | null>, continuation: () => Promise<string | null> = noContinuation) {
+	async play(selection: () => Promise<PlaybackText>, continuation: () => Promise<PlaybackText> = noContinuation) {
 		if (this.phase.kind === "preparing" || this.phase.kind === "selecting" || this.phase.kind === "closed") return
 		if (this.playing) {
 			this.pause()
@@ -166,22 +181,30 @@ export class PlaybackController {
 				? { kind: "ready", intent: this.phase.intent === "gesture" ? "gesture" : "pause" }
 				: this.phase
 		const current = this.epoch
+		const selectionDone = Promise.withResolvers<void>()
+		this.selectionPending = selectionDone.promise
 		this.phase = { kind: "selecting", previous }
 		this.changed()
 		try {
 			const selected = await selection()
 			if (current !== this.epoch || this.closed) return
-			if (selected !== null && !selected.trim()) throw new SpeechTextError(playbackCopy.selectionUnavailable)
-			const restart = selected !== null || previous.kind === "ended"
-			if (selected !== null) {
-				this.text = selected
-				this.chunks = readingChunks(selected, this.language)
+			if (selected.text !== null && !selected.text.trim()) throw new SpeechTextError(playbackCopy.selectionUnavailable)
+			const restart = selected.text !== null || previous.kind === "ended"
+			if (selected.text !== null) {
+				this.scopeRevision++
+				this.extending = undefined
+				this.more = selected.more ?? false
+				this.text = selected.text
+				this.chunks = readingChunks(selected.text, this.language)
 			} else if (previous.kind === "ended") {
 				const next = await continuation()
 				if (current !== this.epoch || this.closed) return
-				if (next !== null && next.trim()) {
-					this.text = next
-					this.chunks = readingChunks(next, this.language)
+				if (next.text !== null && next.text.trim()) {
+					this.scopeRevision++
+					this.extending = undefined
+					this.more = next.more ?? false
+					this.text = next.text
+					this.chunks = readingChunks(next.text, this.language)
 				}
 			}
 			if (restart || previous.kind === "failed") {
@@ -199,9 +222,12 @@ export class PlaybackController {
 			}
 		} catch (error) {
 			if (current === this.epoch && !this.closed) this.fail(error)
+		} finally {
+			selectionDone.resolve()
+			if (this.selectionPending === selectionDone.promise) this.selectionPending = undefined
 		}
 	}
-	mediaPlay(continuation: () => Promise<string | null> = noContinuation) {
+	mediaPlay(continuation: () => Promise<PlaybackText> = noContinuation) {
 		if (this.phase.kind === "preparing") {
 			this.phase = { kind: "preparing", intent: "play" }
 			this.changed()
@@ -230,6 +256,9 @@ export class PlaybackController {
 		if (this.closed) return
 		this.phase = { kind: "closed" }
 		this.halt()
+		this.scopeRevision++
+		this.more = false
+		this.extending = undefined
 		this.text = ""
 		this.chunks = []
 		this.engine.dispose()
@@ -271,7 +300,11 @@ export class PlaybackController {
 					? this.cursor + this.queue.length + Number(!!this.scheduled) + 1
 					: this.cursor + this.queue.length
 				const chunk = this.chunks[index]
-				if (!chunk) break
+				if (!chunk) {
+					if (this.more) await this.extend()
+					if (current !== this.epoch || !this.chunks[index]) break
+					continue
+				}
 				const offset = index === this.cursor && firstOffset !== undefined ? firstOffset : chunk.start
 				const clip = await this.engine.synthesize(this.text.slice(offset, chunk.end), 1)
 				if (current !== this.epoch) return
@@ -286,6 +319,51 @@ export class PlaybackController {
 		} finally {
 			if (current === this.epoch) this.generating = false
 		}
+	}
+	private extend(): Promise<void> {
+		if (this.extending) return this.extending
+		const revision = this.scopeRevision
+		this.extending = (async () => {
+			try {
+				if (!this.events.extend) throw new SpeechTextError(playbackCopy.continuationUnavailable)
+				const next = await this.events.extend(this.text.length)
+				if (revision !== this.scopeRevision || this.closed) return
+				if (next.more && !next.text) throw new SpeechTextError(playbackCopy.continuationUnavailable)
+				const offset = this.text.length
+				const sentence = this.chunks.at(-1)?.sentence ?? 0
+				const sentenceStart = this.chunks.find((chunk) => chunk.sentence === sentence)?.start ?? 0
+				const tail = readingChunks(this.text.slice(sentenceStart) + (next.text ?? ""), this.language)
+				this.more = next.more ?? false
+				if (next.text) {
+					this.text += next.text
+					this.chunks.push(
+						...readingChunks(next.text, this.language).map((chunk) => ({
+							...chunk,
+							start: chunk.start + offset,
+							end: chunk.end + offset,
+							sentence:
+								sentence + (tail.find((part) => part.end > offset - sentenceStart + chunk.start)?.sentence ?? 0),
+						})),
+					)
+				}
+				this.changed()
+				if (
+					!this.more &&
+					!this.active &&
+					this.cursor >= this.chunks.length &&
+					(this.phase.kind === "preparing" || this.phase.kind === "ready")
+				) {
+					this.phase = { kind: "ended" }
+					this.changed()
+				}
+			} catch (error) {
+				await this.selectionPending
+				if (revision === this.scopeRevision && !this.closed) this.fail(error)
+			} finally {
+				if (revision === this.scopeRevision) this.extending = undefined
+			}
+		})()
+		return this.extending
 	}
 	private startNext(current: number) {
 		if (current !== this.epoch || this.active) return
@@ -320,7 +398,7 @@ export class PlaybackController {
 			if (this.active) {
 				this.activate(this.active, current)
 				this.preload(current)
-			} else if (this.cursor >= this.chunks.length) {
+			} else if (this.cursor >= this.chunks.length && !this.more) {
 				this.phase = { kind: "ended" }
 				this.events.highlight(0, 0)
 				this.changed()

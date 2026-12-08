@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test"
 
-import { readingChunks, sentenceTarget } from "../src/reading/chunks.ts"
+import { readingChunks, readingPartEnd, sentenceTarget } from "../src/reading/chunks.ts"
+
+test("capture portions prefer word boundaries, preserve selected text, and never split surrogate pairs", () => {
+	expect(readingPartEnd("First second third.", 0, 15)).toBe(13)
+	expect(readingPartEnd("First second third.", 0, 5, 12)).toBe(13)
+	expect(readingPartEnd("abcd😀ef", 0, 5)).toBe(4)
+	expect(readingPartEnd("abcd😀ef", 4, 2)).toBe(6)
+})
 
 test("bounded chunks preserve sentence navigation and Unicode source offsets", () => {
 	const text = `First sentence. ${"A long paragraph with an emoji 😀 and Czech diacritics čřž. ".repeat(8)}Last sentence.`

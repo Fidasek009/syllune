@@ -141,6 +141,14 @@ async function checkPdfSelectionInBrowser() {
 		pageSelection().addRange(range)
 		if (fromPlay) await host({ session, command: "selection" })
 		else await read("selection")
+		if (continuous) {
+			let scope = await host({ session, command: "document" })
+			while ("text" in scope && scope.more) {
+				if (typeof scope.text !== "string") throw Error("Continuous PDF scope has no text")
+				await host({ session, command: "extend", offset: scope.text.length })
+				scope = await host({ session, command: "document" })
+			}
+		}
 		const actual = await documentText()
 		if (actual !== full.slice(from, continuous ? undefined : to))
 			throw Error("PDF selection lost text, layout separators, or its reading scope")

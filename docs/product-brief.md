@@ -1,6 +1,6 @@
 # Product brief
 
-Started **2026-10-29**, updated **2026-11-21**. Product answers below are confirmed by the user. The current implementation and open acceptance gates are described in [engineering](engineering.md) and [status](feasibility-status.md).
+Started **2026-10-29**, updated **2026-12-08**. Product answers below are confirmed by the user. The current implementation and open acceptance gates are described in [engineering](engineering.md) and [status](feasibility-status.md).
 
 ## Confirmed experience
 
@@ -118,9 +118,13 @@ Preserve meaningful dots in domains such as `consensus.app`, where “dot” sho
 
 Pressing Play after a bounded selection finishes continues with the text after the selection on web pages and in the PDF reader. The new scope extends to the end of the article or PDF, and Play after that replays the scope. For selections longer than one word, continuation starts only when the user presses Play.
 
-## Single-word selections continue reading
+## Single-word selections continue reading, 2026-12-08
 
 Selecting at most one word starts reading at the selection's start and continues through the following article or PDF text without another Play click. This applies to the context menu and Play in existing controls. Selecting two or more words still reads only that selection. With no fresh selection, Play keeps its existing resume and continuation behavior.
+
+Single-word terms include hyphenated compounds such as "COVID-19" and "state-of-the-art". Word segmentation still handles languages without spaces. A nonempty punctuation-only selection also continues; an absent selection does not change the current scope.
+
+Continuous scopes load in portions rather than extracting the entire remainder before playback. Web portions preserve the explicitly selected text even inside navigation or headers; article exclusions apply only to following text. PDF portions prepare at most one following page at a time. Loaded text and DOM mappings remain available for sentence navigation and replay. Stopping or replacing a scope invalidates pending extraction.
 
 ## PDF selections are read in Syllune's reader — 2026-11-24
 

@@ -88,6 +88,11 @@ const controller = new PlaybackController(engine, nativeSpeechAudio, {
 		const record = firstAudioPerformance(diagnostics, firstBufferMs ?? elapsed, elapsed)
 		if (record) void browser.storage.local.set({ [localKeys.lastSpeechPerformance]: record })
 	},
+	extend: async (offset) => {
+		const next = await send({ command: "extend", offset })
+		if (!("text" in next)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
+		return next
+	},
 })
 const mediaControls = bindMediaSession(navigator.mediaSession, {
 	play: () => controller.mediaPlay(continuationText),
@@ -225,12 +230,12 @@ volume.onchange = () => void browser.storage.local.set({ [localKeys.volume]: Num
 async function selectedText() {
 	const selection = await send({ command: "selection" })
 	if (!("text" in selection)) throw new SpeechTextError(playbackCopy.selectionUnavailable)
-	return selection.text
+	return selection
 }
 async function continuationText() {
 	const next = await send({ command: "continue" })
 	if (!("text" in next)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
-	return next.text
+	return next
 }
 play.onclick = () => void controller.play(selectedText, continuationText)
 previous.onclick = () => void controller.step(-1)
@@ -365,7 +370,7 @@ async function initialize() {
 		}
 		const voice = voiceMenu.value
 		if (!voice) throw new SpeechError("voice", "Your voices could not be loaded. Open Voices and try again.")
-		await controller.setScope(source.text, voice, getVoice(voice).locale, Number(speed.value), began)
+		await controller.setScope(source.text, voice, getVoice(voice).locale, Number(speed.value), began, source.more)
 	} catch (error) {
 		if (!controller.closed && generation === controller.revision) controller.fail(error)
 	}
