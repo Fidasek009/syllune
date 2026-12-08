@@ -1,4 +1,5 @@
-import { maximumReadingCharacters } from "./limits.ts"
+import { readingPartEnd } from "./chunks.ts"
+import { maximumReadingCharacters, readingPartCharacters } from "./limits.ts"
 import { normalizeDocument } from "./normalize.ts"
 import { projectRun } from "./runs.ts"
 
@@ -11,8 +12,13 @@ export interface TextRun {
 export interface ReadingDocument {
 	text: string
 	runs: TextRun[]
+	more?: boolean
 }
-/** A live DOM position at the end of a selection. */
+export interface ReadingPart {
+	document: ReadingDocument
+	next: ReadingPoint | undefined
+}
+/** A live DOM position in the reading source. */
 export interface ReadingPoint {
 	container: Node
 	offset: number
@@ -48,23 +54,29 @@ export function overlappingRuns(source: ReadingDocument, start: number, end: num
 
 export const emptyDocumentMessage = "No readable text was found on this page."
 const pageTooLong = "This page is too long to read in one session. Select a smaller section."
-const remainderTooLong =
-	"The rest of this page is too long to read in one session. Select a smaller section to continue."
 
 /** Collect text and live DOM offsets from a subtree, optionally within a range. */
 function capture(
 	root: Node,
 	range: Range | null,
 	excludeChrome: boolean,
-	tooLong = pageTooLong,
-): ReadingDocument | undefined {
+	seed?: ReadingDocument,
+): ReadingPart | undefined {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
-	const runs: TextRun[] = []
-	let text = "",
-		lastBlock: Element | null = null
+	const runs: TextRun[] = seed ? [...seed.runs] : []
+	let text = seed?.text ?? "",
+		lastBlock: Element | null =
+			(seed?.runs.at(-1)?.node.parentElement ?? range?.startContainer.parentElement)?.closest(blockSelector) ?? null
+	let next: ReadingPoint | undefined
 	for (let candidate = walker.nextNode(); candidate; candidate = walker.nextNode()) {
 		if (candidate instanceof HTMLBRElement) {
-			if (text && (!range || range.intersectsNode(candidate))) text += "\n"
+			if ((text || seed) && (!range || range.intersectsNode(candidate))) text += "\n"
+			if (seed && text.length >= readingPartCharacters) {
+				const cursor = document.createRange()
+				cursor.setStartAfter(candidate)
+				next = { container: cursor.startContainer, offset: cursor.startOffset }
+				break
+			}
 			continue
 		}
 		if (!(candidate instanceof Text)) continue
@@ -80,19 +92,28 @@ function capture(
 		if (!parent.getClientRects().length || getComputedStyle(parent).visibility === "hidden") continue
 		if (range && !range.intersectsNode(node)) continue
 		const from = range?.startContainer === node ? range.startOffset : 0
-		const to = range?.endContainer === node ? range.endOffset : node.length
+		const end = range?.endContainer === node ? range.endOffset : node.length
+		let to = end
+		if (seed && text.length + to - from > readingPartCharacters) {
+			to = readingPartEnd(node.data, from, Math.max(0, readingPartCharacters - text.length))
+		}
 		const value = node.data.slice(from, to)
-		if (!value || (!value.trim() && !text)) continue
-		const block = parent.closest("p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,div,section")
-		if (text && block !== lastBlock) text += "\n"
+		if (!value || (!value.trim() && !text && !seed)) continue
+		const block = parent.closest(blockSelector)
+		if ((text || (seed && lastBlock)) && block !== lastBlock) text += "\n"
 		lastBlock = block
 		runs.push({ from: text.length, to: text.length + value.length, node, offset: from })
 		text += value
-		if (text.length > maximumReadingCharacters) throw new Error(tooLong)
+		if (seed && (to < end || text.length >= readingPartCharacters - 1)) {
+			next = { container: node, offset: to }
+			break
+		}
+		if (text.length > maximumReadingCharacters) throw new Error(pageTooLong)
 	}
-	if (!text.trim()) return undefined
-	return normalizeDocument({ text, runs })
+	if (!text.trim() && !next) return undefined
+	return { document: { ...normalizeDocument({ text, runs }), more: !!next }, next }
 }
+const blockSelector = "p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,div,section"
 
 function articleRoot(): Element {
 	return document.querySelector("article, main, [role=main]") ?? document.body
@@ -106,7 +127,7 @@ export function captureDocument(mode: "selection" | "article"): ReadingDocument 
 	if (root.nodeType === Node.TEXT_NODE) root = root.parentNode!
 	const captured = capture(root, range, mode === "article")
 	if (!captured) throw new Error(emptyDocumentMessage)
-	return captured
+	return captured.document
 }
 
 /** The end of the current selection, before the page removes it. */
@@ -118,8 +139,12 @@ export function selectionPoint(): ReadingPoint | undefined {
 }
 
 /** The article text after a previous selection; undefined when nothing readable remains. */
-export function captureContinuation(point: ReadingPoint): ReadingDocument | undefined {
+export function captureContinuation(
+	point: ReadingPoint,
+	seed: ReadingDocument = { text: "", runs: [] },
+): ReadingPart | undefined {
 	if (!point.container.isConnected) return undefined
+	if (seed.text.length >= readingPartCharacters) return { document: { ...seed, more: true }, next: point }
 	let root = articleRoot()
 	if (!root.contains(point.container)) root = document.body
 	const range = document.createRange()
@@ -130,7 +155,7 @@ export function captureContinuation(point: ReadingPoint): ReadingDocument | unde
 		return undefined
 	}
 	// Continuation reads like article mode, so page chrome stays excluded.
-	return capture(root, range, true, remainderTooLong)
+	return capture(root, range, true, seed)
 }
 
 export function sourceRange(source: ReadingDocument, start: number, end: number): Range | null {

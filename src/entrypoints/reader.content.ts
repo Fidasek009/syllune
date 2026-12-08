@@ -9,12 +9,12 @@ import {
 	emptyDocumentMessage,
 	type ReadingDocument,
 	type ReadingPoint,
-	selectionPoint,
 	sourceRange,
 } from "../reading/document.ts"
 import { currentWordHighlight, paintReaderHighlight } from "../reading/layout.ts"
 import { isStartReadingMessage, readingMessages, sourceChangedMessage } from "../reading/messages.ts"
 import { isEmbeddedPdfUrl } from "../reading/pdf-embed.ts"
+import { captureWebSelection } from "../reading/selection.ts"
 import { ReaderSession } from "../reading/session.ts"
 
 import currentWordStyle from "../reading/current-word.css?inline"
@@ -32,6 +32,7 @@ export default defineContentScript({
 		let host: HTMLDivElement | undefined
 		let frame: HTMLIFrameElement | undefined
 		let continuationPoint: ReadingPoint | undefined
+		let extensionPoint: ReadingPoint | undefined
 		const pageAddress = () => `${location.origin}${location.pathname}${location.search}`
 		/** A text-free wrapper page can still carry the PDF in its viewer frame. */
 		const embeddedPdf = () => {
@@ -52,23 +53,19 @@ export default defineContentScript({
 			host = undefined
 			frame = undefined
 			continuationPoint = undefined
+			extensionPoint = undefined
 			session.close()
 			CSS.highlights?.delete(key)
 			wordStyle.remove()
 			hostStyle.remove()
 		}
-		const captureSelection = () => {
-			const selected = captureDocument("selection")
-			const point = selectionPoint()
-			window.getSelection()?.removeAllRanges()
-			return { selected, point }
-		}
 		const dispatch = createReaderDispatcher({
 			session,
 			selection() {
 				if (!window.getSelection()?.toString().trim()) return undefined
-				const { selected, point } = captureSelection()
+				const { selected, point, next } = captureWebSelection()
 				continuationPoint = point
+				extensionPoint = next
 				return selected
 			},
 			continuation() {
@@ -76,7 +73,14 @@ export default defineContentScript({
 				if (!point) return undefined
 				const next = captureContinuation(point)
 				continuationPoint = undefined
-				return next
+				extensionPoint = next?.next
+				return next?.document
+			},
+			extend() {
+				if (!extensionPoint) return undefined
+				const next = captureContinuation(extensionPoint)
+				extensionPoint = next?.next
+				return next?.document
 			},
 			replaced() {
 				CSS.highlights?.delete(key)
@@ -103,12 +107,13 @@ export default defineContentScript({
 					}
 					const captured =
 						message.mode === "selection"
-							? captureSelection()
-							: { selected: captureDocument("article"), point: undefined }
+							? captureWebSelection()
+							: { selected: captureDocument("article"), point: undefined, next: undefined }
 					sourceUrl = pageAddress()
 					const open = frame?.isConnected
 					if (!open) close()
 					continuationPoint = captured.point
+					extensionPoint = captured.next
 					session.replace(captured.selected)
 					CSS.highlights?.delete(key)
 					if (open) {

@@ -2,7 +2,16 @@ import { expect, test } from "bun:test"
 
 import { concatDocuments, overlappingRuns } from "../src/reading/document.ts"
 import { pdfHyphenation } from "../src/reading/normalize.ts"
-import { continuationStart } from "../src/reading/selection.ts"
+import { continuationStart, selectionContinues } from "../src/reading/selection.ts"
+
+test("selections with at most one word continue; longer selections stay bounded", () => {
+	for (const text of ["", "  ", "...", "hello", " hello! ", "čtení", "don't", "COVID-19", "state-of-the-art"]) {
+		expect(selectionContinues(text)).toBe(true)
+	}
+	for (const text of ["hello world", "příliš žluťoučký", "hello\nworld", "你好世界"]) {
+		expect(selectionContinues(text)).toBe(false)
+	}
+})
 
 test("offset lookup skips unrelated pages while including split runs and layout gaps", () => {
 	const node = {} as Text

@@ -100,12 +100,12 @@ test("both reader surfaces share selection replacement and stale-session semanti
 	expect(await host({ session: id, command: "selection" })).toEqual({ text: null })
 	expect(session.source?.text).toBe("initial scope")
 	selection = scope("new selection")
-	expect(await host({ session: id, command: "selection" })).toEqual({ text: "new selection" })
+	expect(await host({ session: id, command: "selection" })).toEqual({ text: "new selection", more: false })
 	expect(replaced).toBe(1)
-	expect(await host({ session: id, command: "document" })).toEqual({ text: "new selection" })
+	expect(await host({ session: id, command: "document" })).toEqual({ text: "new selection", more: false })
 	expect(await host({ session: id, command: "continue" })).toEqual({ text: null })
 	continuation = scope("text after the selection")
-	expect(await host({ session: id, command: "continue" })).toEqual({ text: "text after the selection" })
+	expect(await host({ session: id, command: "continue" })).toEqual({ text: "text after the selection", more: false })
 	expect(session.source?.text).toBe("text after the selection")
 	expect(replaced).toBe(2)
 	expect(await host({ session: id, command: "highlight", start: 0, end: 3 })).toEqual({ ok: true })
@@ -115,4 +115,101 @@ test("both reader surfaces share selection replacement and stale-session semanti
 	})
 	await host({ session: id, command: "close" })
 	expect(await host({ session: id, command: "document" })).toEqual({ error: "This reading session has ended." })
+})
+
+test("extensions append to the current scope and reject duplicate offsets without replacing highlights", async () => {
+	const session = new ReaderSession<ReadingDocument>()
+	session.replace({ ...scope("First."), more: true })
+	let replaced = 0
+	const host = createReaderDispatcher({
+		session,
+		selection: () => undefined,
+		continuation: () => undefined,
+		extend: () => scope(" Second."),
+		replaced: () => replaced++,
+		close: () => session.close(),
+		resize: () => {},
+		highlight: () => {},
+	})
+	expect(await host({ session: session.id, command: "extend", offset: 6 })).toEqual({
+		text: " Second.",
+		more: false,
+	})
+	expect(session.source?.text).toBe("First. Second.")
+	expect(replaced).toBe(0)
+	expect(await host({ session: session.id, command: "extend", offset: 6 })).toEqual({
+		error: "The reading scope has changed.",
+	})
+})
+
+test("an extension that finishes after a replacement cannot append stale text", async () => {
+	const session = new ReaderSession<ReadingDocument>()
+	session.replace({ ...scope("First."), more: true })
+	const pending = Promise.withResolvers<ReadingDocument>()
+	const host = createReaderDispatcher({
+		session,
+		selection: () => undefined,
+		continuation: () => undefined,
+		extend: () => pending.promise,
+		replaced: () => {},
+		close: () => session.close(),
+		resize: () => {},
+		highlight: () => {},
+	})
+	const request = host({ session: session.id, command: "extend", offset: 6 })
+	session.replace(scope("New scope."))
+	pending.resolve(scope(" Stale text."))
+	expect(await request).toEqual({ error: "This reading session has ended." })
+	expect(session.source?.text).toBe("New scope.")
+})
+
+test("concurrent extension requests share one extraction and append it only once", async () => {
+	const session = new ReaderSession<ReadingDocument>()
+	session.replace({ ...scope("First."), more: true })
+	const pending = Promise.withResolvers<ReadingDocument>()
+	let extractions = 0
+	const host = createReaderDispatcher({
+		session,
+		selection: () => undefined,
+		continuation: () => undefined,
+		extend: () => {
+			extractions++
+			return pending.promise
+		},
+		replaced: () => {},
+		close: () => session.close(),
+		resize: () => {},
+		highlight: () => {},
+	})
+	const first = host({ session: session.id, command: "extend", offset: 6 })
+	const duplicate = host({ session: session.id, command: "extend", offset: 6 })
+	pending.resolve(scope(" Second."))
+	expect(await first).toEqual({ text: " Second.", more: false })
+	expect(await duplicate).toEqual({ text: " Second.", more: false })
+	expect(extractions).toBe(1)
+	expect(session.source?.text).toBe("First. Second.")
+})
+
+test("a fresh Play selection supersedes read-ahead before its document finishes preparing", async () => {
+	const session = new ReaderSession<ReadingDocument>()
+	session.replace({ ...scope("First."), more: true })
+	const extension = Promise.withResolvers<ReadingDocument>()
+	const selection = Promise.withResolvers<ReadingDocument>()
+	const host = createReaderDispatcher({
+		session,
+		selection: () => () => selection.promise,
+		continuation: () => undefined,
+		extend: () => extension.promise,
+		replaced: () => {},
+		close: () => session.close(),
+		resize: () => {},
+		highlight: () => {},
+	})
+	const reading = host({ session: session.id, command: "extend", offset: 6 })
+	const selected = host({ session: session.id, command: "selection" })
+	extension.resolve(scope(" Obsolete remainder."))
+	expect(await reading).toEqual({ error: "This reading session has ended." })
+	selection.resolve(scope("New selection."))
+	expect(await selected).toEqual({ text: "New selection.", more: false })
+	expect(session.source?.text).toBe("New selection.")
 })

@@ -41,6 +41,8 @@ After building, use `bun run probe:chrome` and `bun run probe:firefox` for isola
 
 `bun run probe:pdf` requires the deliberately fetched thesis bytes in `.cache/benchmarks/muni-thesis.pdf`. Its evidence covers PDF rendering/text mapping, not full speech acceptance. See [current status](docs/feasibility-status.md) for exact limits.
 
+`bun run probe:continuous` checks continuous selections in Chrome without voice downloads or a cached thesis. Add `--firefox` for Firefox; `GECKODRIVER` and `FIREFOX_BINARY` can select locally installed test binaries. It checks the installed web menu and player transport, oversized web extraction, PDF selection before later pages are indexed, replacement, and highlighting. It uses isolated test copies, a localhost grant, simulated menu events, and a generated three-page PDF. Chrome's disposable probe runs without its sandbox for the Linux test environment. These checks do not measure speech synthesis, audible continuity, native menu activation, or target-device latency.
+
 ## Voice management
 
 The voice page exposes the full pinned catalog with search, source terms, variants, and explicit downloads. Candidates that require unsupported pronunciation engines are excluded from new downloads; older downloaded copies remain deletable. Playback controls and voice actions use icons with accessible names and tooltips. The bar's gear opens voice management, and right-clicking the browser extension action exposes its Options page.

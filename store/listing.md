@@ -1,6 +1,6 @@
 # Store submission copy
 
-Updated 2026-11-13. These materials do not close the product or license acceptance gates. The registered publisher must supply account identity and legal declarations. No store changes or external promotion have been published as part of this overhaul.
+Updated 2026-12-08. These materials do not close the product or license acceptance gates. The registered publisher must supply account identity and legal declarations. No store changes or external promotion have been published as part of this overhaul.
 
 ## Name
 
@@ -18,7 +18,7 @@ Syllune reads articles, selected text and PDFs with natural-sounding voices in C
 
 Select what you want to hear.
 
-Select a passage, right-click and choose Read selection. Syllune reads that passage and stops at its end. To hear an article, start it from the extension button or the page's right-click menu. PDFs open in a separate reader tab, preserving the original document. Browser restrictions and optional site/file permissions can affect PDF access.
+Select a passage, right-click and choose Read selection. Select one word to read from there onward, or a longer passage to read only that passage. To hear an article, start it from the extension button or the page's right-click menu. PDFs open in a separate reader tab, preserving the original document. Browser restrictions and optional site/file permissions can affect PDF access.
 
 Keep the controls where you read.
 
@@ -55,7 +55,7 @@ The voice screenshots show the production catalog in a fresh isolated Chrome pro
 
 ## Reviewer instructions
 
-Use a supported current Chrome/Firefox on Windows or Linux. Open voice management, deliberately download a supported English/Czech model, then select text in a web article and invoke Read selection from the context menu. Playback must stay inside that selection. PDF reading opens a new extension tab. Voices/models and samples have separate terms linked in voice management. See `SOURCE_CODE_REVIEW.md` for the exact Bun build procedure and `docs/feasibility-status.md` for unresolved acceptance limitations.
+Use a supported current Chrome/Firefox on Windows or Linux. Open voice management, deliberately download a supported English/Czech model, then select text in a web article and invoke Read selection from the context menu. Selecting one word reads from there onward; longer selections stay bounded. PDF reading opens a new extension tab. Voices/models and samples have separate terms linked in voice management. See `SOURCE_CODE_REVIEW.md` for the exact Bun build procedure and `docs/feasibility-status.md` for unresolved acceptance limitations.
 
 ## Privacy/permission declaration notes
 

@@ -8,7 +8,7 @@ Give your eyes a break. Syllune reads articles, selected text and PDFs aloud in 
 
 ![Syllune's compact playback bar and word highlighting on a selected passage.](store/assets/reading-selection.png)
 
-- **Select it. Hear it.** Highlight a passage, right-click and choose **Read selection**. Syllune reads that passage and stops at its end.
+- **Select it. Hear it.** Highlight a passage, right-click and choose **Read selection**. Select one word to read from there onward, or a longer passage to read only that passage.
 - **Stay with the words.** Word highlighting and automatic scrolling help you follow along. Pause, skip a sentence, or change speed, volume and voice from one compact bar.
 - **Find your voice.** Hear a streamed sample before downloading. Choose from English, Czech and more languages, with different quality options. Keep only the voices you want.
 - **Listen to PDFs.** Open a document in a separate reader tab while keeping the original tab in place. Browser permissions can affect PDF access.

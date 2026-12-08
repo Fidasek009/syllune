@@ -8,6 +8,8 @@ test("reader replies must match the requested command on both reading surfaces",
 	expect(isReaderResponse({ command: "selection" }, { text: null })).toBe(true)
 	expect(isReaderResponse({ command: "continue" }, { text: null })).toBe(true)
 	expect(isReaderResponse({ command: "continue" }, { text: "rest of the page" })).toBe(true)
+	expect(isReaderResponse({ command: "extend", offset: 5 }, { text: "more text", more: true })).toBe(true)
+	expect(isReaderResponse({ command: "document" }, { text: "text", more: "yes" })).toBe(false)
 	expect(isReaderResponse({ command: "document" }, { text: null })).toBe(false)
 	expect(isReaderResponse({ command: "highlight", start: 0, end: 1 }, { text: "wrong reply" })).toBe(false)
 	expect(isReaderResponse({ command: "close" }, { ok: true })).toBe(true)
@@ -22,6 +24,7 @@ test("reader requests validate commands and reject invalid values before reachin
 		{ command: "document" },
 		{ command: "selection" },
 		{ command: "continue" },
+		{ command: "extend", offset: 10 },
 		{ command: "close" },
 		{ command: "highlight", start: 0, end: 0 },
 		{ command: "highlight", start: 3, end: 12 },
@@ -37,6 +40,9 @@ test("reader requests validate commands and reject invalid values before reachin
 		{ command: "resize", height: 52, width: Infinity },
 		{ command: "resize" },
 		{ command: "unknown" },
+		{ command: "extend", offset: -1 },
+		{ command: "extend", offset: 0.5 },
+		{ command: "extend" },
 	])
 		expect(isReaderRequest({ session, ...command })).toBe(false)
 	expect(isReaderRequest({ session: "", command: "close" })).toBe(false)

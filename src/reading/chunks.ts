@@ -1,3 +1,18 @@
+import { readingPartCharacters } from "./limits.ts"
+
+export function readingPartEnd(
+	text: string,
+	start: number,
+	limit = readingPartCharacters,
+	selectionEnd = start,
+): number {
+	let end = Math.min(text.length, Math.max(selectionEnd, start + limit))
+	const boundary = text.lastIndexOf(" ", end)
+	if (boundary >= selectionEnd && boundary > start + (end - start) / 2) end = boundary + 1
+	if (/[\uDC00-\uDFFF]/u.test(text[end] ?? "")) end--
+	return end
+}
+
 export interface ReadingChunk {
 	start: number
 	end: number
