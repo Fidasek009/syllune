@@ -74,6 +74,7 @@ interface PageState {
 	fitScale: number
 	content?: PageTextContent
 	contentReady?: Promise<PageTextContent>
+	margins?: PdfReadingPage["margins"]
 	text: string
 	runs: (PdfTextRun | undefined)[]
 	document?: ReadingDocument
@@ -780,7 +781,7 @@ async function collectPages(from: number, onPage?: (number: number, total: numbe
 		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
 		parts.push({
 			document: pageDocument(state),
-			margins: pdfMarginLines(content, state.runs, state.page.getViewport({ scale: 1 })),
+			margins: (state.margins ??= pdfMarginLines(content, state.runs, state.page.getViewport({ scale: 1 }))),
 		})
 		await yieldToMain()
 	}
@@ -810,24 +811,32 @@ async function articleDocument(): Promise<ReadingDocument> {
 	return reading
 }
 
-/** Use cached margin context without extracting pages behind the continuation. */
+/** Use all cached margin evidence, but emit only the current page portion. */
 function readingPageSlice(state: PageState, start: number, end: number): ReadingDocument {
 	const parts: PdfReadingPage[] = []
-	for (const context of pageStates.slice(Math.max(0, state.number - 5), state.number)) {
+	let current = 0
+	for (const context of pageStates) {
 		if (!context.content) continue
+		if (context === state) current = parts.length
 		const source = pageDocument(context)
 		parts.push({
+			number: context.number,
 			document: context === state ? sliceDocument(source, 0, end) : source,
-			margins: pdfMarginLines(context.content, context.runs, context.page.getViewport({ scale: 1 })),
+			margins: (context.margins ??= pdfMarginLines(
+				context.content,
+				context.runs,
+				context.page.getViewport({ scale: 1 }),
+			)),
 		})
 	}
-	return pdfReadingDocument(parts, parts.length - 1, start)
+	return pdfReadingDocument(parts, current, start, current + 1)
 }
 
 /** One following PDF portion, with a cursor for subsequent extension. */
 async function continuationDocument(pageNumber: number, offset: number): Promise<ReadingDocument | undefined> {
 	const revision = session.revision
 	const pdf = await documentReady.promise
+	const parts: ReadingDocument[] = []
 	for (let number = pageNumber; number <= pdf.numPages; number++) {
 		if (!alive || !session.isCurrent(revision)) return undefined
 		const state = await pageThrough(number)
@@ -836,13 +845,16 @@ async function continuationDocument(pageNumber: number, offset: number): Promise
 		const source = pageDocument(state)
 		const start = number === pageNumber ? offset : 0
 		const end = readingPartEnd(source.text, start)
-		const next = normalizeDocument(readingPageSlice(state, start, end), true)
+		parts.push(readingPageSlice(state, start, end))
+		const next = normalizeDocument(concatDocuments(parts), true)
 		extensionPoint =
 			end < source.text.length
 				? { page: number, offset: end }
 				: number < pdf.numPages
 					? { page: number + 1, offset: 0 }
 					: undefined
+		// Keep a word split across a page boundary in one normalization pass.
+		if (end === source.text.length && number < pdf.numPages && /[-\u2010\u2011\u00ad]\s*$/u.test(next.text)) continue
 		if (next.text.trim()) return { ...next, more: !!extensionPoint }
 	}
 	extensionPoint = undefined

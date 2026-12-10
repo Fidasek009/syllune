@@ -15,7 +15,7 @@ export function selectionContinues(text: string): boolean {
 	let end = 0
 	for (const part of words.segment(text)) {
 		if (!part.isWordLike) continue
-		if (!count || !/^[-\u2010\u2011]+$/u.test(text.slice(end, part.index))) count++
+		if (!count || !/^(?:\.|[-\u2010\u2011]+)$/u.test(text.slice(end, part.index))) count++
 		if (count > 1) return false
 		end = part.index + part.segment.length
 	}

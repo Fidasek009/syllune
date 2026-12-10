@@ -3,6 +3,7 @@ import type { browser } from "wxt/browser"
 import { $ } from "bun"
 
 import { getVoice } from "../src/speech/catalog.ts"
+import { checkCleanCodePdf, type CleanCodePdfResult } from "./check-clean-code-pdf.ts"
 import { checkPdfIndexing, observePdfIndexing } from "./check-pdf-indexing.ts"
 import { checkPdfSelection } from "./check-pdf-selection.ts"
 import { pdfSpeechCheck } from "./check-pdf-speech.ts"
@@ -30,6 +31,7 @@ if (!accessOnly && Bun.env.PDF_SKIP_ACCESS_CHECK !== "1") {
 	if ((await child.exited) !== 0) throw new Error("PDF permission recovery check failed")
 }
 const speechCheck = Bun.env.PDF_CHECK_SPEECH === "1" && !accessOnly
+const bookBenchmark = Bun.env.PDF_CHECK_SPEECH !== "1" && Bun.env.PDF_BENCHMARK !== "thesis"
 const root = projectRoot
 const extension = `${root}/.cache/pdf-probe`
 await copyProbeExtension("chrome", extension)
@@ -46,9 +48,18 @@ if (speechCheck) {
 	if (!built.success) throw new Error(`Speech probe bundle failed: ${built.logs.join("\n")}`)
 }
 const manifest = await Bun.file(`${extension}/manifest.json`).json()
-const pdf = Bun.file(`${root}/.cache/benchmarks/muni-thesis.pdf`)
+const pdfPath = `${root}/.cache/benchmarks/${bookBenchmark ? "clean-code" : "muni-thesis"}.pdf`
+const pdf = Bun.file(pdfPath)
 if (!(await pdf.exists()) || new TextDecoder().decode(new Uint8Array(await pdf.slice(0, 5).arrayBuffer())) !== "%PDF-")
-	throw new Error("Provision the actual thesis PDF before running this benchmark")
+	throw new Error("Provision the benchmark PDF in .cache/benchmarks before running this probe")
+const pdfSha256 = new Bun.CryptoHasher("sha256").update(await pdf.arrayBuffer()).digest("hex")
+if (
+	pdfSha256 !==
+	(bookBenchmark
+		? "cfa635c52082259b9f126107f3f2275c0574e1d41ce770a6905ca5bb3c9acafb"
+		: "30b7977a1a52b029a691ad75b4b425162cf3570f5c94de9858ece7464f494c32")
+)
+	throw new Error("The cached PDF does not match the pinned benchmark")
 const modelPath = getVoice("en_US-ljspeech-medium").url.split("/resolve/")[1]!
 const model = Bun.file(`${root}/.cache/piper/${modelPath}`)
 const config = Bun.file(`${root}/.cache/piper/${modelPath}.json`)
@@ -68,7 +79,9 @@ const server = Bun.serve({
 		})
 	},
 })
-const source = Bun.env.PDF_SOURCE_URL ?? server.url.href + (Bun.env.PDF_SOURCE_PATH ?? "thesis.pdf")
+const source =
+	Bun.env.PDF_SOURCE_URL ??
+	server.url.href + (Bun.env.PDF_SOURCE_PATH ?? (bookBenchmark ? "clean-code.pdf" : "thesis.pdf"))
 if (!accessOnly) {
 	const pdfUrl = new URL(source)
 	manifest.host_permissions = [
@@ -100,12 +113,42 @@ async function provisionPdfVoice(base: string) {
 	return module.provisionVoice(base)
 }
 
+async function createPdfSource(url: string) {
+	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+	const tab = await api.tabs.create({ url, active: false })
+	if (tab.id === undefined) throw new Error("The PDF fixture source has no tab ID")
+	return tab.id
+}
+
+async function pdfSourceReady(id: number) {
+	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+	return (await api.tabs.get(id)).status === "complete"
+}
+
+async function mapPdfSource(source: number) {
+	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+	const tab = await api.tabs.getCurrent()
+	if (tab?.id === undefined) throw new Error("The PDF fixture reader has no tab ID")
+	await api.storage.session.set({ pdfReaders: { [tab.id]: source } })
+}
+
 async function probe() {
 	try {
 		await view.navigate("about:blank")
 		const id = chromeExtensionId(extension)
+		let readerUrl = `chrome-extension://${id}/pdf.html?src=${encodeURIComponent(source)}`
+		let sourceTab: number | undefined
+		if (!accessOnly) {
+			// Background routing requires the reader URL's preserved source-tab identity.
+			await view.navigate(`chrome-extension://${id}/voices.html`)
+			const createdSource = await view.evaluate<number>(pageScript(createPdfSource, source))
+			sourceTab = createdSource
+			await waitForPdf(() => view.evaluate<boolean>(pageScript(pdfSourceReady, createdSource)), Boolean)
+			await view.evaluate(pageScript(mapPdfSource, sourceTab))
+			readerUrl += `&source=${sourceTab}`
+		}
 		const started = performance.now()
-		await view.navigate(`chrome-extension://${id}/pdf.html?src=${encodeURIComponent(source)}`)
+		await view.navigate(readerUrl)
 		if (accessOnly) {
 			await waitForPdf(
 				() => view.evaluate<string>("document.querySelector('#status').textContent"),
@@ -140,14 +183,17 @@ async function probe() {
 		if (!ready.player || ready.status) throw new Error(ready.status || "The PDF player did not open")
 		const articleReadyMs = performance.now() - started
 		console.log("PDF article ready:", JSON.stringify({ articleReadyMs }))
-		const result = await view.evaluate<Awaited<ReturnType<typeof inspectPdf>>>(
-			pageScript(inspectPdf, "Virtual Research Environment"),
-		)
+		const result = bookBenchmark
+			? await view.evaluate<CleanCodePdfResult>(checkCleanCodePdf)
+			: await view.evaluate<Awaited<ReturnType<typeof inspectPdf>>>(
+					pageScript(inspectPdf, "Virtual Research Environment"),
+				)
 		if (
-			result.pages !== 60 ||
-			!result.content ||
-			result.characters < 50_000 ||
-			result.highlighted !== "Virtual Research Environment"
+			!bookBenchmark &&
+			(result.pages !== 60 ||
+				!("content" in result && result.content) ||
+				result.characters < 50_000 ||
+				result.highlighted !== "Virtual Research Environment")
 		)
 			throw new Error(`PDF benchmark failed: ${JSON.stringify(result)}`)
 		await waitForPdf(
@@ -156,19 +202,20 @@ async function probe() {
 		)
 		const screenshot = await view.cdp<{ data: string }>("Page.captureScreenshot", { format: "png" })
 		await Bun.write(`${root}/.cache/product-probe/pdf-reading.png`, Uint8Array.fromBase64(screenshot.data))
-		const distant = await view.evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>>(
-			pageScript(inspectDistantPdf, "Bibliography"),
-		)
-		if (distant.highlighted !== "Bibliography" || distant.scroll < 1000 || distant.textPages >= 60)
+		const distant = bookBenchmark
+			? undefined
+			: await view.evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>>(
+					pageScript(inspectDistantPdf, "Bibliography"),
+				)
+		if (distant && (distant.highlighted !== "Bibliography" || distant.scroll < 1000 || distant.textPages >= 60))
 			throw new Error(`Lazy PDF mapping failed: ${JSON.stringify(distant)}`)
-		console.log("PDF selection regressions starting.")
-		const selection = await view.evaluate(checkPdfSelection)
-		console.log("PDF selection regressions complete.")
+		if (!bookBenchmark) console.log("PDF selection regressions starting.")
+		const selection = bookBenchmark ? undefined : await view.evaluate(checkPdfSelection)
+		if (!bookBenchmark) console.log("PDF selection regressions complete.")
 		const indexingChecks = []
-		for (const scenario of ["missing", "selection"] as const) {
-			await view.navigate(
-				`chrome-extension://${id}/pdf.html?src=${encodeURIComponent(source)}&probeIndexing=${scenario}`,
-			)
+		for (const scenario of bookBenchmark ? [] : (["missing", "selection"] as const)) {
+			if (sourceTab !== undefined) await view.evaluate(pageScript(mapPdfSource, sourceTab))
+			await view.navigate(`${readerUrl}&probeIndexing=${scenario}`)
 			await view.cdp("Page.bringToFront")
 			await view.evaluate("scrollTo(0,0)")
 			await waitForPdf(
@@ -178,7 +225,8 @@ async function probe() {
 			indexingChecks.push(await view.evaluate(checkPdfIndexing(scenario)))
 			console.log("PDF indexing scenario passed:", scenario)
 		}
-		await view.navigate(`chrome-extension://${id}/pdf.html?src=${encodeURIComponent(source)}`)
+		if (sourceTab !== undefined) await view.evaluate(pageScript(mapPdfSource, sourceTab))
+		await view.navigate(readerUrl)
 		await waitForPdf(
 			() =>
 				view.evaluate<boolean>(
@@ -194,10 +242,12 @@ async function probe() {
 		const record = {
 			recordedAt: new Date().toISOString(),
 			browser: await view.cdp("Browser.getVersion"),
-			pdfSha256: new Bun.CryptoHasher("sha256").update(await pdf.arrayBuffer()).digest("hex"),
+			pdfSha256,
 			...result,
 			permissionRecovery,
-			source: Bun.env.PDF_SOURCE_URL ? "remote PDF source" : "cached MUNI bytes served without CORS",
+			source: Bun.env.PDF_SOURCE_URL
+				? "remote PDF source"
+				: `cached ${bookBenchmark ? "Clean Code" : "MUNI thesis"} bytes served without CORS`,
 			distant,
 			selection,
 			indexingChecks,
@@ -207,9 +257,11 @@ async function probe() {
 			articleChecksElapsedMs,
 			timingScope:
 				"articleReadyMs measures the whole-PDF reading scope opening the player; articleChecksElapsedMs includes article/selection regression checks and is not startup latency.",
-			limits: speechCheck
-				? "Test-only host grant, cached MUNI PDF and pinned cached English model; actual CPU worker PCM and word timing validation across the acknowledgement/abstract page boundary. Does not validate physical audio quality, hardware GPU behavior, or target-device latency."
-				: "Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered.",
+			limits: bookBenchmark
+				? "Test-only origin grant; checks full reading-text digest, body highlighting, unchanged visible header, explicit header/cross-page selections, and filtered continuation. Does not cover native menu UI, permission-dialog activation, speech quality or target-device latency."
+				: speechCheck
+					? "Test-only host grant, cached MUNI PDF and pinned cached English model; actual CPU worker PCM and word timing validation across the acknowledgement/abstract page boundary. Does not validate physical audio quality, hardware GPU behavior, or target-device latency."
+					: "Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered.",
 		}
 		await $`mkdir -p ${root + "/.cache/evidence"}`.quiet()
 		await Bun.write(
@@ -219,7 +271,7 @@ async function probe() {
 		console.log(JSON.stringify(record, null, 2))
 		if (Bun.env.PDF_LOCAL === "1") {
 			await view.navigate(
-				`chrome-extension://${id}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(`${root}/.cache/benchmarks/muni-thesis.pdf`).href)}`,
+				`chrome-extension://${id}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(pdfPath).href)}`,
 			)
 			if (Bun.env.PDF_DIRECT_LOCAL !== "1") {
 				const recovery = await waitForPdf(
@@ -246,14 +298,14 @@ async function probe() {
 					})
 					await view.cdp("DOM.setFileInputFiles", {
 						nodeId: input.nodeId,
-						files: [`${root}/.cache/benchmarks/muni-thesis.pdf`],
+						files: [pdfPath],
 					})
 				}
 			}
 			await waitForPdf(
 				() =>
 					view.evaluate<boolean>(
-						"document.querySelector('#status').textContent==='' && document.querySelectorAll('.pdf-page').length===60 && !!document.querySelector('iframe')",
+						`document.querySelector('#status').textContent==='' && document.querySelectorAll('.pdf-page').length===${result.pages} && !!document.querySelector('iframe')`,
 					),
 				Boolean,
 			)

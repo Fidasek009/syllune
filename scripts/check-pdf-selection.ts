@@ -69,11 +69,14 @@ async function checkPdfSelectionInBrowser() {
 	const tab = { id: requiredTabId((await tabs.getCurrent())?.id) }
 	const read = async (mode: "article" | "selection", allowError = false) => {
 		// Use the same background->reader route as the production context menu.
-		await api.runtime.sendMessage({
-			type: "probe-context-menu",
-			tab,
-			info: { menuItemId: mode === "selection" ? "read-selection" : "read-page", pageUrl: location.href },
-		})
+		const result = record(
+			await api.runtime.sendMessage({
+				type: "probe-context-menu",
+				tab,
+				info: { menuItemId: mode === "selection" ? "read-selection" : "read-page", pageUrl: location.href },
+			}),
+		)
+		if (!result.ok && !allowError) throw Error(String(result.error))
 
 		const error = element<HTMLParagraphElement>("#status").textContent
 		if (error && !allowError) throw Error(error)
@@ -129,7 +132,8 @@ async function checkPdfSelectionInBrowser() {
 	if ((await selectedText()) !== null) throw Error("Consumed selection was reused")
 	const select = async (from: number, to: number, fromPlay = false, continuous = false) => {
 		await read("article")
-		await host({ session, command: "highlight", start: from, end: to })
+		const highlighted = await host({ session, command: "highlight", start: from, end: to })
+		if ("error" in highlighted) throw Error(highlighted.error)
 		const marked = CSS.highlights.get("read-aloud-current-word")
 		if (!marked)
 			throw Error(
@@ -137,6 +141,12 @@ async function checkPdfSelectionInBrowser() {
 					JSON.stringify({ from, to, first: full.slice(from, from + 30), last: full.slice(to - 30, to) }),
 			)
 		const range = highlightRange().cloneRange()
+		const crossesPages =
+			range.startContainer.parentElement?.closest(".pdf-page") !==
+			range.endContainer.parentElement?.closest(".pdf-page")
+		// A cross-page selection includes raw headers and footers omitted from article mode.
+		// Hyphenation and layout spacing have separate exact assertions below.
+		const printed = range.toString().replace(/[-\u2010\u2011\u00ad\s]/gu, "")
 		pageSelection().removeAllRanges()
 		pageSelection().addRange(range)
 		if (fromPlay) await host({ session, command: "selection" })
@@ -150,7 +160,14 @@ async function checkPdfSelectionInBrowser() {
 			}
 		}
 		const actual = await documentText()
-		if (actual !== full.slice(from, continuous ? undefined : to))
+		// Lazy page joins can differ in whitespace after a leading margin line is removed.
+		if (
+			continuous
+				? actual.replace(/\s+/gu, " ").trim() !== full.slice(from).replace(/\s+/gu, " ").trim()
+				: crossesPages
+					? actual.replace(/[-\u2010\u2011\u00ad\s]/gu, "") !== printed
+					: actual !== full.slice(from, to)
+		)
 			throw Error("PDF selection lost text, layout separators, or its reading scope")
 		return actual
 	}
@@ -205,6 +222,42 @@ async function checkPdfSelectionInBrowser() {
 	const crossPage = await select(crossStart, crossEnd, true)
 	if (!crossPage.includes("Abstract") || !crossPage.includes("iv"))
 		throw Error("Cross-page selection lost a page boundary")
+	await read("article")
+	await host({ session, command: "highlight", start: full.length - 2000, end: full.trimEnd().length })
+	const tail = element<HTMLElement>(".pdf-page:nth-child(59) .textLayer")
+	const tailWalker = document.createTreeWalker(tail, NodeFilter.SHOW_TEXT)
+	let lastBody: Text | undefined
+	for (let node = tailWalker.nextNode(); node; node = tailWalker.nextNode()) {
+		if (
+			node instanceof Text &&
+			node.data.trim().length > 20 &&
+			full.indexOf(node.data) >= full.length - 2000 &&
+			full.indexOf(node.data) === full.lastIndexOf(node.data)
+		)
+			lastBody = node
+	}
+	if (!lastBody) throw Error("The penultimate page has no continuation anchor")
+	const anchor = full.lastIndexOf(lastBody.data)
+	if (anchor < full.length - 2000) throw Error("The continuation anchor is not in the article's tail")
+	const decoratedSelection = await select(anchor, full.trimEnd().length, true)
+	if (!decoratedSelection.includes("7. Conclusion") || !decoratedSelection.includes("49"))
+		throw Error("Explicit cross-page selection dropped filtered decorations")
+	await select(anchor, anchor + lastBody.data.length, true)
+	let continued = await host({ session, command: "continue" })
+	while ("text" in continued && continued.more) {
+		if (typeof continued.text !== "string") throw Error("PDF continuation has no reading text")
+		await host({ session, command: "extend", offset: continued.text.length })
+		continued = await host({ session, command: "document" })
+	}
+	if (
+		!("text" in continued) ||
+		continued.text?.replace(/\s+/gu, " ").trim() !==
+			full
+				.slice(anchor + lastBody.data.length)
+				.replace(/\s+/gu, " ")
+				.trim()
+	)
+		throw Error("Continuation did not use preceding pages to filter the final running headers")
 	await read("article")
 	const joined = full.indexOf("infrastructure", acknowledgements)
 	if (joined < 0) throw Error("PDF line-end hyphenation was not joined")
@@ -265,8 +318,10 @@ async function checkPdfSelectionInBrowser() {
 
 	const sourceUrl = new URL(location.href).searchParams.get("src")
 	if (!sourceUrl) throw Error("PDF source URL is unavailable")
-	const createdSource = await api.tabs.create({ url: sourceUrl, active: false })
-	const sourceTab = { ...createdSource, id: requiredTabId(createdSource.id) }
+	const sourceId = Number(new URL(location.href).searchParams.get("source"))
+	if (!Number.isSafeInteger(sourceId) || sourceId <= 0) throw Error("The PDF fixture has no preserved source tab")
+	const preservedSource = await api.tabs.get(sourceId)
+	const sourceTab = { ...preservedSource, id: requiredTabId(preservedSource.id) }
 	try {
 		const loadDeadline = performance.now() + 30000
 		while ((await api.tabs.get(sourceTab.id)).status !== "complete" && performance.now() < loadDeadline)
@@ -301,10 +356,9 @@ async function checkPdfSelectionInBrowser() {
 	} finally {
 		await navigator.locks.request("read-aloud-pdf-readers", async () => {
 			const stored = await readerMap()
-			delete stored[tab.id]
+			stored[tab.id] = sourceTab.id
 			await api.storage.session.set({ pdfReaders: stored })
 		})
-		await api.tabs.remove(sourceTab.id)
 	}
 	const createdSecondSource = await api.tabs.create({ url: sourceUrl, active: false })
 	const secondSource = { ...createdSecondSource, id: requiredTabId(createdSecondSource.id) }
@@ -423,6 +477,8 @@ async function checkPdfSelectionInBrowser() {
 		closedSessionRejected: true,
 		floatingControlsDoNotShiftPages: true,
 		crossPageCharacters: crossPage.length,
+		rawDecorationsSelected: true,
+		continuationUsesPrecedingPages: true,
 		layoutHyphenation: true,
 		compoundHighlight: true,
 		abstractCharacters: text.length,
