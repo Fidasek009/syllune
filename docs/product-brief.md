@@ -53,11 +53,12 @@ The latest clarification is authoritative: **continue on tab switch; stop on sou
 
 - Easy: <https://filipkrasa.salonek.org/projects/md-dash/>
 - Medium: <https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5>
-- Hard: <https://is.muni.cz/th/wdhgd/bc.pdf>
+- Primary PDF benchmark, confirmed 2026-12-10: <https://www.lkhibra.ma/books/clean-code.pdf>
+- Retained PDF regression: <https://is.muni.cz/th/wdhgd/bc.pdf>
 
-All three must work in the first release; the PDF is not deferred. Define extraction order, selected-text behavior, sentence navigation, word highlighting, and auto-scroll for each. Do not mark a benchmark passed merely because its URL fetches or some text is extracted.
+Both articles and both PDFs must work in the first release. Define extraction order, selected-text behavior, sentence navigation, word highlighting, and auto-scroll for each. Do not mark a benchmark passed merely because its URL fetches or some text is extracted.
 
-Initial inspection: both HTML benchmarks provide a `main` element in their server responses. The PDF URL returned an HTML JavaScript interstitial to the command-line fetch on 2026-10-29, not PDF bytes. Browser-context access and an integrated PDF text/rendering path must be investigated. These are observations, not passed reading tests.
+Initial inspection: both HTML benchmarks provide a `main` element in their server responses. The thesis URL returned an HTML JavaScript interstitial to the command-line fetch on 2026-10-29, not PDF bytes. These initial observations are not passed reading tests. Current PDF evidence is in the [verification record](feasibility-status.md#clean-code-pdf-benchmark-2026-12-10).
 
 ## Minimal interface
 
@@ -134,7 +135,11 @@ Chrome and Firefox expose only the selected string from their built-in PDF viewe
 
 Automatically skip clearly detected PDF headers, footers and page numbers during whole-document reading and continuation. Keep the PDF visually unchanged and always read explicitly selected text, including a selected header. Preserve headings, captions, footnotes and uncertain text without adding a setting.
 
-The conservative implementation checks isolated lines in the outer 8% of the page. A header or footer needs matching text at a similar height on at least three pages, including alternating-page headers. Isolated bottom-edge Arabic numbers and explicit `Page 2` or `2 / 10` labels do not need repetition. Rotated layouts and closely spaced margin lines stay readable. This deliberately leaves some decoration in place rather than guessing and dropping prose.
+The filter checks the outer 18% of the page. Only the topmost text line can be a running header. Isolated text needs matching text at a similar height on at least three pages, including alternating-page headers. Isolated bottom-edge Arabic numbers and explicit `Page 2` or `2 / 10` labels do not need repetition.
+
+Numbered headers can also match by page sequence. The first span must be an Arabic or Roman numeral, either alone or horizontally separated from the title by more than three text heights. At least three pages must have matching numeral style, edge, height and numeral-to-PDF-page offset. This also permits removal of page numbers close to other text. Nearby footnote markers without matching sequences stay readable. Pages with rotated text remain unfiltered.
+
+Continuation uses all already-extracted pages as margin evidence without extracting extra pages for that purpose. Keep words split across page boundaries in one normalization pass. The thesis retains its one-off `1. Introduction` running header and unique table caption. See the [current verification record](feasibility-status.md#clean-code-pdf-benchmark-2026-12-10).
 
 ## Reading polish and recovery — 2026-11-01
 

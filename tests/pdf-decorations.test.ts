@@ -14,7 +14,7 @@ const viewport = {
 	convertToViewportPoint: (x: number, y: number) => [x - 20, 830 - y],
 }
 
-function page(lines: { text: string; y: number; end?: boolean; height?: number }[]) {
+function page(lines: { text: string; y: number; end?: boolean; height?: number; x?: number }[]) {
 	const content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>> = {
 		items: [],
 		styles: {},
@@ -22,11 +22,11 @@ function page(lines: { text: string; y: number; end?: boolean; height?: number }
 	}
 	const document: ReadingDocument = { text: "", runs: [] }
 	const runs: ((TextRun & { node: Text }) | undefined)[] = []
-	for (const { text, y, end = true, height = 10 } of lines) {
+	for (const { text, y, end = true, height = 10, x = 50 } of lines) {
 		content.items.push({
 			str: text,
 			dir: "ltr",
-			transform: [height, 0, 0, height, 50, 830 - y],
+			transform: [height, 0, 0, height, x, 830 - y],
 			width: text.length * 5,
 			height,
 			fontName: "test",
@@ -94,6 +94,24 @@ test("isolated page numbers and split Page labels are skipped even in a short do
 	expect(normalizeDocument(pdfReadingDocument(pages), true).text.trim()).toBe("Heading First page.\n\n\nSecond page.")
 })
 
+test("thesis-position headers and page numbers are skipped without dropping a unique table caption", () => {
+	const pages = Array.from({ length: 3 }, (_, index) =>
+		page([
+			{ text: "Running thesis header", y: viewport.height * 0.13481096105191887 },
+			{ text: `Table ${index + 1}: Measurements`, y: 133.6 },
+			{ text: "Body text.", y: 200 },
+			{ text: "Last body line.", y: 630 },
+			{ text: String(index + 1), y: viewport.height * 0.8374419460974711 },
+		]),
+	)
+	const reading = pdfReadingDocument(pages)
+	expect(reading.text).not.toContain("Running thesis header")
+	expect(reading.text).toContain("Table 1: Measurements")
+	expect(reading.text).toContain("Body text.")
+	expect(reading.text).toContain("Last body line.")
+	for (const number of ["1", "2", "3"]) expect(reading.text).not.toContain(`\n${number}\n`)
+})
+
 test("unique headings, body numbers, adjacent footnotes and insufficient header evidence stay readable", () => {
 	const pages = [0, 1].map(() =>
 		page([
@@ -110,6 +128,56 @@ test("unique headings, body numbers, adjacent footnotes and insufficient header 
 	expect(reading.text.match(/42/gu)).toHaveLength(2)
 	expect(reading.text.match(/1 Footnote text\./gu)).toHaveLength(2)
 	expect(reading.text.match(/Its continuation\./gu)).toHaveLength(2)
+})
+
+test("sequential folios identify changing book headers without removing body headings or nearby numbered text", () => {
+	const pages = ["Bad Code", "A different section", "Another section"].map((title, index) =>
+		page([
+			{ text: String(index + 3), x: 430, y: 52, end: false },
+			{ text: title, x: 80, y: 52 },
+			{ text: title, y: 90, height: 14 },
+			{ text: "Body prose.", y: 120 },
+			{ text: String(index + 1), y: 750, end: false },
+			{ text: " Footnote.", x: 60, y: 750 },
+		]),
+	)
+	const reading = pdfReadingDocument(pages)
+	for (const title of ["Bad Code", "A different section", "Another section"])
+		expect(reading.text.split(title)).toHaveLength(2)
+	expect(reading.text).not.toContain("3Bad Code")
+	expect(reading.text).toContain("1 Footnote.")
+	expect(reading.text).toContain("Body prose.")
+	expect(pages[0]!.document.text).toContain("3Bad Code")
+})
+
+test("Roman folios need a matching page sequence, with or without a separated running title", () => {
+	const pages = ["viii", "ix", "x"].map((number, index) =>
+		page([
+			{ text: number, x: 430, y: 52, end: false },
+			{ text: `Running title ${index}`, x: 80, y: 52 },
+			{ text: "Body prose.", y: 100 },
+			{ text: ["xx", "xxi", "xxii"][index]!, y: 775 },
+		]),
+	)
+	expect(pdfReadingDocument(pages).text.replace(/\s+/gu, " ").trim()).toBe("Body prose. Body prose. Body prose.")
+	expect(pdfReadingDocument(pages.slice(0, 2)).text).toContain("viii")
+})
+
+test("page sequences distinguish a close footer from repeated nearby footnote markers", () => {
+	const pages = Array.from({ length: 3 }, (_, index) =>
+		page([
+			{ text: "Body prose.", y: 200 },
+			{ text: "1", y: 720 },
+			{ text: "A footnote explains this.", y: 730 },
+			{ text: "Last body line.", y: 762 },
+			{ text: String(index + 93), y: 775 },
+		]),
+	)
+	const reading = pdfReadingDocument(pages)
+	for (const number of ["93", "94", "95"]) expect(reading.text).not.toContain(number)
+	expect(reading.text.match(/\n1\n/gu)).toHaveLength(3)
+	expect(reading.text.match(/A footnote explains this/gu)).toHaveLength(3)
+	expect(reading.text.match(/Last body line/gu)).toHaveLength(3)
 })
 
 test("continuation uses raw page offsets while explicit selection sources remain unchanged", () => {
@@ -131,6 +199,35 @@ test("continuation uses raw page offsets while explicit selection sources remain
 	const portion = [...pages.slice(0, 2), { ...pages[2]!, document: sliceDocument(raw, 0, end) }]
 	expect(normalizeDocument(pdfReadingDocument(portion, 2), true).text.trim()).toBe("Before.")
 	expect(pdfReadingDocument(portion, 2, end).text).toBe("")
+})
+
+test("preceding pages supply the only repetition evidence for alternating headers in a continuation", () => {
+	const pages = Array.from({ length: 6 }, (_, index) =>
+		page([
+			{ text: index % 2 ? "Even header" : "Odd header", y: 108 },
+			{ text: `Body ${index + 1}.`, y: 200 },
+		]),
+	)
+	expect(pdfReadingDocument(pages.slice(4)).text).toContain("Odd header")
+	expect(pdfReadingDocument(pages.slice(4)).text).toContain("Even header")
+	const continuation = pdfReadingDocument(pages, 4)
+	expect(continuation.text).not.toContain("header")
+	expect(continuation.text).toContain("Body 5.")
+	expect(continuation.text).toContain("Body 6.")
+	expect(continuation.text).not.toContain("Body 4.")
+	expect(pdfReadingDocument(pages, 0, 0, 1).text.trim()).toBe("Body 1.")
+})
+
+test("cached nonadjacent pages retain their real folio offsets when supplying context", () => {
+	const pages = [33, 35, 37].map((number) => ({
+		...page([
+			{ text: String(number - 31), x: 430, y: 52, end: false },
+			{ text: `Running title ${number}`, x: 80, y: 52 },
+			{ text: `Body ${number}.`, y: 100 },
+		]),
+		number,
+	}))
+	expect(pdfReadingDocument(pages, 0, 0, 1).text.trim()).toBe("Body 33.")
 })
 
 test("matching text at different edges or different heights is not treated as a repeated header", () => {
