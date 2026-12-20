@@ -1,15 +1,20 @@
+import { localKeys } from "@/extension/storage.ts"
+import { catalogVoices, compareVoices, languageLabel, qualityLabel, qualityRank, voices } from "@/speech/catalog.ts"
+import { deleteVoice, downloadVoice, installedVoices, onVoicesChanged } from "@/speech/vault.ts"
+import { type Choice, choiceMenu } from "@/ui/choice-menu.ts"
 import { browser } from "wxt/browser"
-
-import { localKeys } from "../../extension/storage.ts"
-import { catalogVoices, compareVoices, languageLabel, qualityLabel, qualityRank, voices } from "../../speech/catalog.ts"
-import { deleteVoice, downloadVoice, installedVoices, onVoicesChanged } from "../../speech/vault.ts"
-import { type Choice, choiceMenu } from "../../ui/choice-menu.ts"
 import "./style.css"
 
-const list = document.querySelector<HTMLDivElement>("#voices")!
-const status = document.querySelector<HTMLParagraphElement>("#status")!
-const search = document.querySelector<HTMLInputElement>("#search")!
-const count = document.querySelector<HTMLParagraphElement>("#count")!
+function element<T extends Element>(selector: string, root: ParentNode = document): T {
+	const found = root.querySelector<T>(selector)
+	if (!found) throw new Error(`Voices control is missing: ${selector}`)
+	return found
+}
+
+const list = element<HTMLDivElement>("#voices")
+const status = element<HTMLParagraphElement>("#status")
+const search = element<HTMLInputElement>("#search")
+const count = element<HTMLParagraphElement>("#count")
 const audio = new Audio()
 audio.preload = "none"
 audio.crossOrigin = "anonymous"
@@ -68,17 +73,17 @@ function stopPreview() {
 	}
 	preview = undefined
 }
-const sorted = [...catalogVoices].sort(compareVoices)
-const languageChoices: Choice[] = [
+const sorted = catalogVoices.toSorted(compareVoices)
+const languageChoices: Array<Choice> = [
 	{ value: "", label: "All languages" },
 	...[...new Map(voices.map((voice) => [voice.locale, languageLabel(voice)]))]
-		.sort((a, b) => a[1].localeCompare(b[1]))
+		.toSorted((a, b) => a[1].localeCompare(b[1]))
 		.map(([locale, label]) => ({ value: locale, label })),
 ]
-const qualityChoices: Choice[] = [
+const qualityChoices: Array<Choice> = [
 	{ value: "", label: "All qualities" },
 	...[...new Set(voices.map((voice) => voice.quality))]
-		.sort((a, b) => qualityRank(a) - qualityRank(b))
+		.toSorted((a, b) => qualityRank(a) - qualityRank(b))
 		.map((quality) => ({ value: quality, label: qualityLabel(quality) })),
 ]
 /**
@@ -86,12 +91,12 @@ const qualityChoices: Choice[] = [
  * menu opens on the side with more room.
  */
 const collisionMargin = 10
-function filter(id: "language" | "quality", choices: Choice[]) {
-	const button = document.querySelector<HTMLButtonElement>(`#${id}`)!
-	const menu = document.querySelector<HTMLDivElement>(`#${id}-menu`)!
-	const control = choiceMenu({ button, menu, onChange: () => void render() })
+function filter(id: "language" | "quality", choices: Array<Choice>) {
+	const button = element<HTMLButtonElement>(`#${id}`)
+	const menu = element<HTMLDivElement>(`#${id}-menu`)
+	const control = choiceMenu({ button, menu, onChange: () => render() })
 	menu.addEventListener("toggle", (event) => {
-		if ((event as ToggleEvent).newState !== "open") return
+		if (event.newState !== "open") return
 		const rect = button.getBoundingClientRect()
 		const below = innerHeight - rect.bottom - collisionMargin * 2
 		const above = rect.top - collisionMargin * 2
@@ -114,28 +119,26 @@ async function refreshInstalled() {
 	render()
 }
 function updateRow(row: HTMLElement, voice: (typeof voices)[number]) {
-	const action = row.querySelector<HTMLButtonElement>('[data-action="download"]')!
-	const progress = row.querySelector<HTMLProgressElement>("progress")!
-	const notice = row.querySelector<HTMLParagraphElement>(".download-status")!
+	const action = element<HTMLButtonElement>('[data-action="download"]', row)
+	const progress = element<HTMLProgressElement>("progress", row)
+	const notice = element<HTMLParagraphElement>(".download-status", row)
 	const downloading = downloads.get(voice.id)
 	const outcome = notices.get(voice.id)
 	const quality = qualityLabel(voice.quality)
 	action.className = installed.has(voice.id) ? "danger" : "primary"
-	const label = downloading
-		? "Cancel"
-		: installed.has(voice.id)
-			? "Delete"
-			: voice.unsupported
-				? "Unavailable"
-				: outcome?.error
-					? "Retry"
-					: "Download"
+	let label: string
+	if (downloading) label = "Cancel"
+	else if (installed.has(voice.id)) label = "Delete"
+	else if (voice.unsupported) label = "Unavailable"
+	else if (outcome?.error) label = "Retry"
+	else label = "Download"
 	action.disabled = deleting.has(voice.id) || (!!voice.unsupported && !installed.has(voice.id))
-	setAction(
-		action,
-		downloading ? "cancel" : installed.has(voice.id) ? "delete" : outcome?.error ? "retry" : "download",
-		`${label} ${voice.name} ${quality}`,
-	)
+	let icon: keyof typeof icons
+	if (downloading) icon = "cancel"
+	else if (installed.has(voice.id)) icon = "delete"
+	else if (outcome?.error) icon = "retry"
+	else icon = "download"
+	setAction(action, icon, `${label} ${voice.name} ${quality}`)
 	progress.hidden = !downloading
 	if (downloading?.fraction) progress.value = downloading.fraction
 	else progress.removeAttribute("value")
@@ -199,31 +202,33 @@ function render() {
 		)
 		sample.disabled = !voice.previewUrl
 		sample.setAttribute("aria-pressed", "false")
-		sample.onclick = async () => {
-			if (preview === sample) {
+		sample.addEventListener("click", () => {
+			void (async () => {
+				if (preview === sample) {
+					stopPreview()
+					return
+				}
+				if (!voice.previewUrl) return
 				stopPreview()
-				return
-			}
-			if (!voice.previewUrl) return
-			stopPreview()
-			const request = previewRequest
-			status.textContent = ""
-			preview = sample
-			setAction(sample, "loading", `Cancel loading sample for ${sample.dataset.voiceName}`)
-			sample.setAttribute("aria-busy", "true")
-			audio.src = voice.previewUrl
-			try {
-				await audio.play()
-				if (request !== previewRequest) return
-				setAction(sample, "pause", `Pause sample for ${sample.dataset.voiceName}`)
-				sample.removeAttribute("aria-busy")
-				sample.setAttribute("aria-pressed", "true")
-			} catch {
-				if (request !== previewRequest) return
-				stopPreview()
-				status.textContent = "Preview unavailable. Check your connection and try again."
-			}
-		}
+				const request = previewRequest
+				status.textContent = ""
+				preview = sample
+				setAction(sample, "loading", `Cancel loading sample for ${sample.dataset.voiceName}`)
+				sample.setAttribute("aria-busy", "true")
+				audio.src = voice.previewUrl
+				try {
+					await audio.play()
+					if (request !== previewRequest) return
+					setAction(sample, "pause", `Pause sample for ${sample.dataset.voiceName}`)
+					sample.removeAttribute("aria-busy")
+					sample.setAttribute("aria-pressed", "true")
+				} catch {
+					if (request !== previewRequest) return
+					stopPreview()
+					status.textContent = "Preview unavailable. Check your connection and try again."
+				}
+			})()
+		})
 		const action = document.createElement("button")
 		action.dataset.action = "download"
 		const progress = document.createElement("progress")
@@ -233,83 +238,84 @@ function render() {
 		notice.id = `download-status-${voice.id}`
 		notice.className = "download-status"
 		action.setAttribute("aria-describedby", notice.id)
-		action.onclick = async () => {
-			const running = downloads.get(voice.id)
-			if (running) {
-				running.controller.abort()
-				return
-			}
-			status.textContent = ""
-			downloadNotice(voice.id)
-			if (installed.has(voice.id)) {
-				deleting.add(voice.id)
-				action.disabled = true
-				try {
-					await deleteVoice(voice.id, () =>
-						browser.storage.local.set({
-							[localKeys.voiceChange]: { id: voice.id, deleted: true, revision: crypto.randomUUID() },
-						}),
-					)
-				} catch {
-					downloadNotice(voice.id, "The voice could not be deleted. Please try again.", true)
-				} finally {
-					deleting.delete(voice.id)
+		action.addEventListener("click", () => {
+			void (async () => {
+				const running = downloads.get(voice.id)
+				if (running) {
+					running.controller.abort()
+					return
 				}
-				await refreshInstalled()
-				return
-			}
-			const task = { controller: new AbortController(), fraction: 0 }
-			downloads.set(voice.id, task)
-			updateRow(row, voice)
-			try {
-				await downloadVoice(
-					voice.id,
-					task.controller.signal,
-					(value) => {
-						task.fraction = value
-						const visible = list.querySelector<HTMLProgressElement>(`[data-voice="${voice.id}"] progress`)
-						if (visible) visible.value = value
-						if (value === 1) downloadNotice(voice.id, "Finishing download…")
-					},
-					async () => {
-						const preferences = await browser.storage.local.get(localKeys.voice)
-						await browser.storage.local.set({
-							...(!preferences[localKeys.voice] ? { [localKeys.voice]: voice.id } : {}),
-							[localKeys.voiceChange]: { id: voice.id, deleted: false, revision: crypto.randomUUID() },
-						})
-					},
-				)
+				status.textContent = ""
 				downloadNotice(voice.id)
-			} catch (error) {
-				const cancelled =
-					task.controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")
-				const message = cancelled
-					? "Download cancelled."
-					: error instanceof DOMException && error.name === "QuotaExceededError"
-						? "Not enough storage. Delete a downloaded voice and try again."
-						: error instanceof Error
-							? error.message
-							: "Download failed."
-				downloadNotice(voice.id, message, !cancelled)
-			} finally {
-				downloads.delete(voice.id)
-				await refreshInstalled()
-			}
-		}
+				if (installed.has(voice.id)) {
+					deleting.add(voice.id)
+					action.disabled = true
+					try {
+						await deleteVoice(voice.id, () =>
+							browser.storage.local.set({
+								[localKeys.voiceChange]: { id: voice.id, deleted: true, revision: crypto.randomUUID() },
+							}),
+						)
+					} catch {
+						downloadNotice(voice.id, "The voice could not be deleted. Please try again.", true)
+					} finally {
+						deleting.delete(voice.id)
+					}
+					await refreshInstalled()
+					return
+				}
+				const task = { controller: new AbortController(), fraction: 0 }
+				downloads.set(voice.id, task)
+				updateRow(row, voice)
+				try {
+					await downloadVoice(
+						voice.id,
+						task.controller.signal,
+						(value) => {
+							task.fraction = value
+							const visible = list.querySelector<HTMLProgressElement>(`[data-voice="${voice.id}"] progress`)
+							if (visible) visible.value = value
+							if (value === 1) downloadNotice(voice.id, "Finishing download…")
+						},
+						async () => {
+							const preferences = await browser.storage.local.get(localKeys.voice)
+							await browser.storage.local.set({
+								...(preferences[localKeys.voice] === undefined && { [localKeys.voice]: voice.id }),
+								[localKeys.voiceChange]: { id: voice.id, deleted: false, revision: crypto.randomUUID() },
+							})
+						},
+					)
+					downloadNotice(voice.id)
+				} catch (error) {
+					const cancelled =
+						task.controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")
+					let message: string
+					if (cancelled) message = "Download cancelled."
+					else if (error instanceof DOMException && error.name === "QuotaExceededError")
+						message = "Not enough storage. Delete a downloaded voice and try again."
+					else if (error instanceof Error) message = error.message
+					else message = "Download failed."
+					downloadNotice(voice.id, message, !cancelled)
+				} finally {
+					downloads.delete(voice.id)
+					await refreshInstalled()
+				}
+			})()
+		})
 		row.append(description, sample, action, progress, notice)
 		updateRow(row, voice)
 		rows.set(voice.id, row)
 		list.append(row)
 	}
 }
-search.oninput = render
-audio.onended = stopPreview
-audio.onerror = () => {
+search.addEventListener("input", render)
+audio.addEventListener("ended", stopPreview)
+audio.addEventListener("error", () => {
 	if (preview && audio.error) {
 		stopPreview()
 		status.textContent = "Preview unavailable. Check your connection and try again."
 	}
-}
+})
 const stopWatchingVoices = onVoicesChanged((id) => {
 	// This page refreshes its own operation once its final button state is ready.
 	if (!downloads.has(id) && !deleting.has(id)) void refreshInstalled()

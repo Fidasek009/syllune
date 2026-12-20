@@ -1,4 +1,4 @@
-import catalog from "../src/speech/voices.json"
+import catalog from "@/speech/voices.json"
 
 // Developer audit only: retrieve pinned model cards, never models or audio.
 // This records statements and provenance; it does not infer a copyright grant.
@@ -37,7 +37,7 @@ async function inspect(voice: (typeof catalog.voices)[number]) {
 			.map((line) => line.trim()),
 	}
 }
-const entries: Awaited<ReturnType<typeof inspect>>[] = []
+const entries: Array<Awaited<ReturnType<typeof inspect>>> = []
 let next = 0
 await Promise.all(
 	Array.from({ length: 8 }, async () => {

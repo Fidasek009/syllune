@@ -16,7 +16,7 @@ export class DownloadError extends Error {
 	}
 }
 
-interface DownloadOptions {
+type DownloadOptions = {
 	signal: AbortSignal
 	/** Pinned decoded file size, when known. Never trust Content-Length as the limit. */
 	bytes?: number
@@ -38,7 +38,7 @@ export async function downloadBytes(url: string, options: DownloadOptions): Prom
 	)
 		throw new Error("Invalid download limits")
 	const output = expected === undefined ? undefined : new Uint8Array(expected)
-	const chunks: Uint8Array[] = []
+	const chunks: Array<Uint8Array> = []
 	const idle = new AbortController()
 	const abort = AbortSignal.any([signal, idle.signal])
 	let timer: ReturnType<typeof setTimeout> | undefined

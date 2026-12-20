@@ -25,17 +25,21 @@ function pdfHyphenJoin(text: string, match: RegExpExecArray) {
 /** Remove layout hyphenation without changing the DOM offsets used for highlighting. */
 export function normalizeDocument(source: ReadingDocument, pdf = false): ReadingDocument {
 	const pattern = pdf ? new RegExp(`${pdfHyphenation.source}|(?<!\\n)\\n(?!\\n)`, "gu") : layoutHyphenation
-	const runs: TextRun[] = []
+	const runs: Array<TextRun> = []
 	let text = "",
 		start = 0,
 		runIndex = 0
 	const append = (end: number) => {
 		const from = text.length
 		text += source.text.slice(start, end)
-		while (runIndex < source.runs.length && source.runs[runIndex]!.to <= start) runIndex++
+		while (runIndex < source.runs.length) {
+			const skipped = source.runs[runIndex]
+			if (!skipped || skipped.to > start) break
+			runIndex++
+		}
 		for (let index = runIndex; index < source.runs.length; index++) {
-			const run = source.runs[index]!
-			if (run.from >= end) break
+			const run = source.runs[index]
+			if (!run || run.from >= end) break
 			const left = Math.max(start, run.from),
 				right = Math.min(end, run.to)
 			if (left < right)

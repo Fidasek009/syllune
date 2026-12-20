@@ -26,7 +26,7 @@ export class SpeechHostLifetime {
 	}
 
 	closeDelay(now: number): number | undefined {
-		if (this.closing || this.clients.size) return
+		if (this.closing || this.clients.size) return undefined
 		return Math.max(0, Math.max(this.idleAt, this.reservedUntil) - now)
 	}
 

@@ -1,9 +1,11 @@
-import type { SpeechDiagnostics } from "../speech/diagnostics.ts"
-import type { SpeechClip } from "../speech/protocol.ts"
+import type { SpeechDiagnostics } from "@/speech/diagnostics.ts"
+import type { SpeechClip } from "@/speech/protocol.ts"
+
+import { type ReadingChunk, readingChunks, sentenceTarget } from "@/reading/chunks.ts"
+import { isSpeechCancellation, speechFailure, SpeechTextError } from "@/speech/errors.ts"
+
 import type { PlaybackAudio } from "./audio.ts"
 
-import { type ReadingChunk, readingChunks, sentenceTarget } from "../reading/chunks.ts"
-import { isSpeechCancellation, speechFailure, SpeechTextError } from "../speech/errors.ts"
 import { playbackCopy } from "./copy.ts"
 
 export type PlaybackIntent = "play" | "pause" | "gesture"
@@ -15,30 +17,30 @@ export type PlaybackState =
 	| { kind: "selecting"; previous: RestingState }
 	| { kind: "closed" }
 	| RestingState
-export interface PlaybackEngine {
+export type PlaybackEngine = {
 	readonly diagnostics: SpeechDiagnostics
 	load(voice: string): Promise<void>
 	synthesize(text: string, speed: number): Promise<SpeechClip>
 	cancelQueued(): void
 	dispose(): void
 }
-export interface PlaybackEvents {
+export type PlaybackEvents = {
 	change(): void
 	highlight(start: number, end: number): void
 	firstBuffer(diagnostics: SpeechDiagnostics, elapsed: number): void
 	firstAudio(diagnostics: SpeechDiagnostics, elapsed: number): void
 	extend?(offset: number): Promise<PlaybackText>
 }
-export interface PlaybackText {
+export type PlaybackText = {
 	text: string | null
 	more?: boolean
 }
-interface QueuedClip {
+type QueuedClip = {
 	clip: SpeechClip
 	offset: number
 	index: number
 }
-interface PlayingClip extends QueuedClip {
+type PlayingClip = QueuedClip & {
 	audio: PlaybackAudio
 }
 const noContinuation = async (): Promise<PlaybackText> => ({ text: null })
@@ -47,7 +49,7 @@ const noContinuation = async (): Promise<PlaybackText> => ({ text: null })
 export class PlaybackController {
 	private phase: PlaybackState = { kind: "preparing", intent: "play" }
 	private text = ""
-	private chunks: ReadingChunk[] = []
+	private chunks: Array<ReadingChunk> = []
 	private voice = ""
 	private language = "en"
 	private speed = 1
@@ -60,7 +62,7 @@ export class PlaybackController {
 	private selectionPending: Promise<void> | undefined
 	private active: PlayingClip | undefined
 	private scheduled: PlayingClip | undefined
-	private queue: QueuedClip[] = []
+	private queue: Array<QueuedClip> = []
 	private generating = false
 	private voiceReady: Promise<void> = Promise.resolve()
 	private lastWord = -1
@@ -199,7 +201,7 @@ export class PlaybackController {
 			} else if (previous.kind === "ended") {
 				const next = await continuation()
 				if (current !== this.epoch || this.closed) return
-				if (next.text !== null && next.text.trim()) {
+				if (next.text?.trim()) {
 					this.scopeRevision++
 					this.extending = undefined
 					this.more = next.more ?? false
@@ -338,7 +340,6 @@ export class PlaybackController {
 					this.text += next.text
 					this.chunks.push(
 						...readingChunks(next.text, this.language).map((chunk) => ({
-							...chunk,
 							start: chunk.start + offset,
 							end: chunk.end + offset,
 							sentence:
@@ -378,9 +379,11 @@ export class PlaybackController {
 		audio.volume = this.volume
 		audio.playbackRate = this.speed
 		const playing = { ...item, audio }
+		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
 		audio.onerror = () => {
 			if (current === this.epoch) this.fail(new SpeechTextError("Audio could not play. Press Play to try again."))
 		}
+		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
 		audio.onplaying = () => {
 			if (current !== this.epoch || this.active !== playing) return
 			if (!this.measuredAudio) {
@@ -389,6 +392,7 @@ export class PlaybackController {
 			}
 			this.changed()
 		}
+		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
 		audio.onended = () => {
 			if (current !== this.epoch || this.active !== playing) return
 			audio.dispose()
@@ -404,7 +408,7 @@ export class PlaybackController {
 				this.changed()
 			} else {
 				this.startNext(current)
-				if (!this.active && this.phase.kind === "ready") {
+				if (this.active === undefined && this.phase.kind === "ready") {
 					this.phase = { kind: "preparing", intent: this.phase.intent }
 					this.events.highlight(0, 0)
 					this.changed()
@@ -416,7 +420,9 @@ export class PlaybackController {
 	}
 	private preload(current: number) {
 		if (current !== this.epoch || !this.active || this.scheduled || !this.queue.length) return
-		this.scheduled = this.output(this.queue.shift()!, current)
+		const next = this.queue.shift()
+		if (!next) return
+		this.scheduled = this.output(next, current)
 	}
 	private activate(item: PlayingClip, current: number) {
 		this.cursor = item.index
@@ -447,7 +453,7 @@ export class PlaybackController {
 	updateHighlight() {
 		if (!this.playing || !this.active) return
 		const seconds = this.active.audio.currentTime
-		const word = this.active.clip.words.find((word) => seconds >= word.from && seconds < word.to)
+		const word = this.active.clip.words.find((candidate) => seconds >= candidate.from && seconds < candidate.to)
 		if (word && this.active.offset + word.start !== this.lastWord) {
 			this.lastWord = this.active.offset + word.start
 			this.events.highlight(this.lastWord, this.active.offset + word.end)

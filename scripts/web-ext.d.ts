@@ -19,5 +19,5 @@ declare module "web-ext/util/submit-addon" {
 		validationCheckTimeout: number
 		approvalCheckTimeout: number
 		userAgentString: string
-	}): Promise<{ id: string; downloadedFiles?: string[] }>
+	}): Promise<{ id: string; downloadedFiles?: Array<string> }>
 }

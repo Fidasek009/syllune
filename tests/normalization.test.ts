@@ -66,7 +66,7 @@ test("line-end hyphenation joins speech while source runs retain exact DOM chara
 	const scope = normalizeDocument(sliceDocument(source, from, to), true)
 	expect(scope.text).toBe("infrastructure and pre-exascale")
 	expect(scope.runs[0]?.offset).toBe(5)
-	expect(scope.runs.at(-1)?.node).toBe(nodes[1]!)
+	expect(scope.runs.at(-1)?.node).toBe(nodes[1])
 })
 
 test("PDF layout line breaks become spaces, with page breaks, genuine hyphens and domain dots intact", () => {

@@ -2,7 +2,7 @@ import type { SpeechService } from "./service.ts"
 
 import { speechRequest, type SpeechResponse } from "./protocol.ts"
 
-export interface SpeechPort {
+export type SpeechPort = {
 	onMessage: { addListener(listener: (request: unknown) => void): void }
 	onDisconnect: { addListener(listener: () => void): void }
 	postMessage(response: SpeechResponse): void

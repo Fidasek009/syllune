@@ -1,10 +1,9 @@
+import type { StoredVoice } from "@/speech/voice-store.ts"
 import type { browser } from "wxt/browser"
 
+import { voices } from "@/speech/catalog.ts"
 import { $ } from "bun"
 
-import type { StoredVoice } from "../src/speech/voice-store.ts"
-
-import { voices } from "../src/speech/catalog.ts"
 import { checkPdfSelection } from "./check-pdf-selection.ts"
 import { checkLiveSpeed, checkSpeedFocus, checkVolume, observePlayerAudio } from "./check-player-controls.ts"
 import { checkAbortedVoiceDeletion } from "./check-voice-deletion.ts"
@@ -106,7 +105,7 @@ async function command<T = any>(path: string, body?: unknown, method = "POST"): 
 	const response = await fetch(`${endpoint}${path}`, {
 		method,
 		headers: { "Content-Type": "application/json" },
-		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 		signal: AbortSignal.timeout(180_000),
 	})
 	const result = (await response.json()) as { value: T }
@@ -114,7 +113,7 @@ async function command<T = any>(path: string, body?: unknown, method = "POST"): 
 	return result.value
 }
 const run = <T = any>(path: string, body?: unknown) => command<T>(`/session/${session}${path}`, body)
-const script = <T = any>(expression: string, args: unknown[] = []): Promise<T> =>
+const script = <T = any>(expression: string, args: Array<unknown> = []): Promise<T> =>
 	run("/execute/sync", {
 		script: `return (${expression});`,
 		args,
@@ -152,7 +151,7 @@ try {
 	let voicesHandle = ""
 	await waitFor(
 		async () => {
-			for (const handle of await command<string[]>(`/session/${session}/window/handles`, undefined, "GET")) {
+			for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
 				await run("/window", { handle })
 				if (
 					(await command<string>(`/session/${session}/url`, undefined, "GET")) === `moz-extension://${uuid}/voices.html`
@@ -175,7 +174,7 @@ try {
 	let sourceHandle = ""
 	await waitFor(
 		async () => {
-			for (const handle of await command<string[]>(`/session/${session}/window/handles`, undefined, "GET")) {
+			for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
 				await run("/window", { handle })
 				if ((await command<string>(`/session/${session}/url`, undefined, "GET")).startsWith(server.url.href)) {
 					sourceHandle = handle
@@ -323,21 +322,25 @@ try {
 		)
 	}
 	await run("/frame", { id: null })
-	const highlight = await waitFor(() => script<string>(readHighlightedText), Boolean, 15).catch(async (error) => {
-		console.log(
-			"Firefox page highlights:",
-			await script("({keys:Array.from(CSS.highlights.keys()),text:document.querySelector('#selection').textContent})"),
-		)
-		await run("/frame", { id: frame })
-		console.log(
-			"Firefox playback:",
-			await script("({status:document.querySelector('#status').textContent,visibility:document.visibilityState})"),
-		)
-		await run("/frame", { id: null })
-		const shot = await command<string>(`/session/${session}/screenshot`, undefined, "GET")
-		await Bun.write(`${root}/.cache/product-probe/firefox-reading.png`, Uint8Array.fromBase64(shot))
-		throw error
-	})
+	const highlight = await waitFor(() => script<string>(readHighlightedText), Boolean, 15).catch(
+		async (error: unknown) => {
+			console.log(
+				"Firefox page highlights:",
+				await script(
+					"({keys:Array.from(CSS.highlights.keys()),text:document.querySelector('#selection').textContent})",
+				),
+			)
+			await run("/frame", { id: frame })
+			console.log(
+				"Firefox playback:",
+				await script("({status:document.querySelector('#status').textContent,visibility:document.visibilityState})"),
+			)
+			await run("/frame", { id: null })
+			const shot = await command<string>(`/session/${session}/screenshot`, undefined, "GET")
+			await Bun.write(`${root}/.cache/product-probe/firefox-reading.png`, Uint8Array.fromBase64(shot))
+			throw error
+		},
+	)
 	console.log("Firefox highlighted Czech source word:", highlight)
 	await run("/window", { handle: voicesHandle })
 	await script(checkAbortedVoiceDeletion("cs_CZ-jirka-medium"))
@@ -360,7 +363,7 @@ try {
 		),
 		"A stale deletion notification interrupted the installed Firefox voice",
 	)
-	const cold = (await script<any>("browser.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+	const cold = (await script("browser.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
 	console.log("Firefox cold first-buffer timings:", JSON.stringify(cold))
 	// Drive Firefox's media-control service, which routes OS keys to the active
 	// controller. Calling our JS handlers directly cannot test that activation.
@@ -397,7 +400,7 @@ try {
 		(value) => value === "Pause",
 	)
 	console.log("Firefox media-control service routed pause/play through the active controller.")
-	const volume = await script<any>(checkVolume)
+	const volume = await script(checkVolume)
 	assert(volume?.muted, "Firefox volume failed: " + JSON.stringify(volume))
 	console.log("Firefox volume controls:", JSON.stringify(volume))
 
@@ -526,7 +529,7 @@ try {
 	)
 	await waitFor(
 		async () => {
-			for (const handle of await command<string[]>(`/session/${session}/window/handles`, undefined, "GET")) {
+			for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
 				await run("/window", { handle })
 				if (
 					(await command<string>(`/session/${session}/url`, undefined, "GET")).startsWith(
@@ -546,7 +549,7 @@ try {
 		pageScript(inspectPdf, "Virtual Research Environment"),
 	)
 	assert(
-		pdf.pages === 60 && pdf.characters > 50000 && pdf.highlighted === "Virtual Research Environment",
+		pdf.pages === 60 && pdf.characters > 50_000 && pdf.highlighted === "Virtual Research Environment",
 		`Firefox PDF mapping failed: ${JSON.stringify(pdf)}`,
 	)
 	const pdfSelection = await script<{ exactSelection?: boolean }>(checkPdfSelection)
@@ -631,5 +634,5 @@ try {
 	await Promise.all(readers)
 	await Bun.write(`${root}/.cache/product-probe/geckodriver.log`, log)
 	await $`rm -rf ${root + "/.cache/product-probe/profiles"}`.quiet()
-	server.stop(true)
+	await server.stop(true)
 }

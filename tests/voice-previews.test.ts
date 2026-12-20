@@ -1,5 +1,7 @@
 import { $ } from "bun"
 import { afterEach, expect, test } from "bun:test"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
 	currentPreview,
@@ -12,24 +14,21 @@ import { catalogVoices as voices } from "../src/speech/catalog.ts"
 import delivery from "../src/speech/previews.json"
 import originals from "../voice-previews/catalog.json"
 
-const roots: string[] = []
+const roots: Array<string> = []
 afterEach(async () => {
 	for (const root of roots.splice(0)) await $`rm -rf ${root}`.quiet()
 })
 
 test("every available model streams its matching original recording from the pinned Syllune collection", () => {
 	expect(delivery.revision).toMatch(/^[a-f0-9]{40}$/)
-	expect(Object.keys(delivery.recordings).sort()).toEqual(
+	expect(Object.keys(delivery.recordings).toSorted()).toEqual(
 		voices
 			.filter((voice) => !voice.unsupported)
 			.map((voice) => voice.id)
-			.sort(),
+			.toSorted(),
 	)
-	for (const voice of voices) {
-		if (voice.unsupported) {
-			expect(voice.previewUrl).toBeNull()
-			continue
-		}
+	expect(voices.filter((voice) => voice.unsupported).every((voice) => voice.previewUrl === null)).toBe(true)
+	for (const voice of voices.filter((candidate) => !candidate.unsupported)) {
 		const recording = originals[voice.id as keyof typeof originals]
 		expect(recording.modelSha256).toBe(voice.sha256)
 		expect(recording.configSha256).toBe(voice.configHash)
@@ -52,7 +51,7 @@ test("preview production covers every catalog model, language and quality withou
 		expect(previewLicenseEvidence(voice).cardSha256).toMatch(/^[a-f0-9]{64}$/)
 	}
 	const english = previewText(voices.find((voice) => voice.locale === "en-US")!)
-	for (const voice of selected.filter((voice) => !voice.locale.startsWith("en-")))
+	for (const voice of selected.filter((candidate) => !candidate.locale.startsWith("en-")))
 		expect(previewText(voice)).not.toBe(english)
 	expect(() => previewText({ ...voices[0]!, locale: "zu-ZA" })).toThrow("Missing original preview text")
 })
@@ -69,7 +68,7 @@ test("explicit subsets include multispeaker and unsupported models without chang
 
 test("resume verifies actual recording bytes and exact recipe before skipping work", async () => {
 	const voice = voices[0]!
-	const root = `${Bun.env.TMPDIR ?? "/tmp"}/read-aloud-preview-${crypto.randomUUID()}`
+	const root = join(tmpdir(), `read-aloud-preview-${crypto.randomUUID()}`)
 	roots.push(root)
 	const bytes = new TextEncoder().encode("recording fixture")
 	await Bun.write(`${root}/${voice.id}.wav`, bytes)
@@ -80,7 +79,7 @@ test("resume verifies actual recording bytes and exact recipe before skipping wo
 		configSha256: voice.configHash,
 		speaker: 0,
 		speed: 1,
-		sampleRate: 22050,
+		sampleRate: 22_050,
 		durationSeconds: 5,
 		audioSha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
 		rendererSha256: "renderer",

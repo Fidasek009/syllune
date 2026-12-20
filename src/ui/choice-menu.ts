@@ -6,12 +6,12 @@ export type Choice<Value extends string = string> = {
 type ChoiceMenuConfig<Value extends string> = {
 	button: HTMLButtonElement
 	menu: HTMLElement
-	onChange(value: Value): void
+	onChange(this: void, value: Value): void
 }
 
 export type ChoiceMenu<Value extends string> = {
 	readonly value: Value | undefined
-	setChoices(choices: readonly Choice<Value>[], value?: Value): void
+	setChoices(choices: ReadonlyArray<Choice<Value>>, value?: Value): void
 	close(): void
 }
 
@@ -28,8 +28,8 @@ export function choiceMenu<Value extends string>({
 	const label = button.querySelector<HTMLElement>(".choice-label")
 	if (!label || !menu.id) throw new Error("Choice menu needs a .choice-label child and a menu id")
 	const name = button.dataset.label
-	let choices: readonly Choice<Value>[] = []
-	let options: HTMLElement[] = []
+	let choices: ReadonlyArray<Choice<Value>> = []
+	let options: Array<HTMLElement> = []
 	let selected: Value | undefined
 	let active = 0
 	let typing = ""
@@ -53,7 +53,7 @@ export function choiceMenu<Value extends string>({
 		const option = options[active]
 		if (!option) return
 		menu.setAttribute("aria-activedescendant", option.id)
-		for (const [index, entry] of options.entries()) entry.classList.toggle("active", index === active)
+		for (const [optionIndex, entry] of options.entries()) entry.classList.toggle("active", optionIndex === active)
 		option.scrollIntoView({ block: "nearest" })
 	}
 
@@ -73,7 +73,7 @@ export function choiceMenu<Value extends string>({
 		typing = now > typingUntil ? key : typing + key
 		typingUntil = now + 600
 		const query = typing.toLowerCase()
-		const chars = [...query]
+		const chars = Array.from(query)
 		const first = chars[0] ?? query
 		// Repeating one letter steps through the matches, as a native select does.
 		const repeated = chars.length > 1 && chars.every((char) => char === first)
@@ -106,7 +106,7 @@ export function choiceMenu<Value extends string>({
 		close()
 	})
 	menu.addEventListener("toggle", (event) => {
-		const opened = (event as ToggleEvent).newState === "open"
+		const opened = event.newState === "open"
 		button.setAttribute("aria-expanded", String(opened))
 		if (opened) {
 			const index = choices.findIndex((choice) => choice.value === selected)

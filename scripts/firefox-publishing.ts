@@ -7,7 +7,7 @@ import { JwtApiAuth, signAddon } from "web-ext/util/submit-addon"
 import { firefoxMetadata } from "./firefox-metadata"
 import { parseVersion } from "./release-version"
 
-interface FirefoxOptions {
+type FirefoxOptions = {
 	version: string
 	dryRun: boolean
 	extensionId: string
@@ -15,12 +15,12 @@ interface FirefoxOptions {
 	secret: string
 	root?: string
 }
-interface Addon {
+type Addon = {
 	[key: string]: unknown
 	guid: string
-	channels?: string[]
+	channels?: Array<string>
 	icon_url?: string
-	previews: { id: number; position: number; caption?: Record<string, string> }[]
+	previews: Array<{ id: number; position: number; caption?: Record<string, string> }>
 }
 
 // Production always uses AMO. Tests pass a local mock origin to exercise
@@ -49,7 +49,7 @@ export async function publishFirefox(
 		["voices-english.png", "English"],
 		["voices-czech.png", "Czech"],
 	] as const
-	for (const file of ["icon-128.png", ...screenshots.map(([file]) => file)])
+	for (const file of ["icon-128.png", ...screenshots.map(([name]) => name)])
 		if (!(await Bun.file(join(root, "store/assets", file)).exists())) throw new Error(`Missing store asset: ${file}`)
 	const auth = new JwtApiAuth({ apiKey: issuer, apiSecret: secret })
 	const retryDeadline = Date.now() + 75 * 60_000
@@ -58,14 +58,17 @@ export async function publishFirefox(
 		if (method !== "GET") await pause(Math.max(0, lastWrite + 21_000 - Date.now()))
 		for (let attempt = 0; ; attempt++) {
 			if (method !== "GET") lastWrite = Date.now()
+			let payload: string | FormData | undefined
+			if (body instanceof FormData) payload = body
+			else if (body) payload = JSON.stringify(body)
 			const response = await fetch(new URL(path, apiBase), {
 				method,
 				headers: {
 					Authorization: await auth.getAuthHeader(),
 					Accept: "application/json",
-					...(body && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+					...(body && !(body instanceof FormData) ? { "Content-Type": "application/json" } : undefined),
 				},
-				body: body instanceof FormData ? body : body ? JSON.stringify(body) : null,
+				...(payload !== undefined ? { body: payload } : undefined),
 				redirect: "error",
 				signal: AbortSignal.timeout(60_000),
 			})
@@ -73,13 +76,11 @@ export async function publishFirefox(
 			// is safe. Never retry ambiguous network failures or arbitrary write errors.
 			if (response.status === 429 && attempt < 5) {
 				const retryAfter = response.headers.get("Retry-After")
-				const seconds = retryAfter === null ? NaN : Number(retryAfter)
-				const delay =
-					Number.isFinite(seconds) && seconds >= 0
-						? seconds * 1000
-						: retryAfter && Number.isFinite(Date.parse(retryAfter))
-							? Math.max(0, Date.parse(retryAfter) - Date.now())
-							: 60_000 * (attempt + 1)
+				const seconds = retryAfter === null ? Number.NaN : Number(retryAfter)
+				let delay = 60_000 * (attempt + 1)
+				if (Number.isFinite(seconds) && seconds >= 0) delay = seconds * 1000
+				else if (retryAfter && Number.isFinite(Date.parse(retryAfter)))
+					delay = Math.max(0, Date.parse(retryAfter) - Date.now())
 				if (Date.now() + delay <= retryDeadline) {
 					await response.body?.cancel()
 					console.log(`AMO rate limit; retrying ${method} ${path} in ${Math.ceil(delay / 1000)}s`)

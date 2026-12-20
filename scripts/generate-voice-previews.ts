@@ -1,5 +1,6 @@
-import { catalogVoices as voices } from "../src/speech/catalog.ts"
-import { downloadBytes } from "../src/speech/download.ts"
+import { catalogVoices as voices } from "@/speech/catalog.ts"
+import { downloadBytes } from "@/speech/download.ts"
+
 import {
 	chromeExtensionId,
 	closeChromeProbe,
@@ -29,20 +30,20 @@ const records: Record<string, PreviewRecord> = (await Bun.file(output).exists())
 const failures = new Map<string, string>()
 async function report() {
 	const entries = await Promise.all(
-		voices.map(async (voice) => ({
-			id: voice.id,
-			locale: voice.locale,
-			speaker: 0,
-			modelSha256: voice.sha256,
-			status: voice.unsupported
-				? "unsupported-runtime"
-				: failures.has(voice.id)
-					? "failed"
-					: (await currentPreview(voice, records[voice.id], directory))
-						? "recorded"
-						: "missing-or-stale",
-			detail: voice.unsupported ?? failures.get(voice.id) ?? null,
-		})),
+		voices.map(async (voice) => {
+			let status: string
+			if (voice.unsupported) status = "unsupported-runtime"
+			else if (failures.has(voice.id)) status = "failed"
+			else status = (await currentPreview(voice, records[voice.id], directory)) ? "recorded" : "missing-or-stale"
+			return {
+				id: voice.id,
+				locale: voice.locale,
+				speaker: 0,
+				modelSha256: voice.sha256,
+				status,
+				detail: voice.unsupported ?? failures.get(voice.id) ?? null,
+			}
+		}),
 	)
 	const summary = {
 		models: entries.length,
@@ -75,7 +76,7 @@ if (!build.success) throw new AggregateError(build.logs, "Preview renderer faile
 const rendererHash = new Bun.CryptoHasher("sha256")
 for (const path of [
 	"render-voice-preview.js",
-	...(await Array.fromAsync(new Bun.Glob("runtime/**/*").scan({ cwd: extension, onlyFiles: true }))).sort(),
+	...(await Array.fromAsync(new Bun.Glob("runtime/**/*").scan({ cwd: extension, onlyFiles: true }))).toSorted(),
 ]) {
 	rendererHash.update(`${path}\0`).update(await Bun.file(`${extension}/${path}`).arrayBuffer())
 }
@@ -109,7 +110,7 @@ try {
 					console.log(`Provisioning (${index + 1}/${selected.length}): ${id} ${name}`)
 					const data = await downloadBytes(url, {
 						signal: new AbortController().signal,
-						...(bytes === undefined ? {} : { bytes }),
+						...(bytes === undefined ? undefined : { bytes }),
 						maxBytes: bytes ?? 1_000_000,
 					})
 					if (new Bun.CryptoHasher("sha256").update(data).digest("hex") !== sha256)
@@ -153,8 +154,8 @@ try {
 				const previous = records[id]?.modelSha256 === voice.sha256 ? records[id] : undefined
 				records[id] = {
 					text: previewText(voice),
-					...(previous?.modelTerms ? { modelTerms: previous.modelTerms } : {}),
-					...(previous?.grantUrl ? { grantUrl: previous.grantUrl } : {}),
+					...(previous?.modelTerms ? { modelTerms: previous.modelTerms } : undefined),
+					...(previous?.grantUrl ? { grantUrl: previous.grantUrl } : undefined),
 					licenseEvidence: previewLicenseEvidence(voice),
 					modelUrl: voice.url,
 					modelSha256: voice.sha256,
@@ -171,7 +172,7 @@ try {
 				await Bun.write(output, `${JSON.stringify(records, null, "\t")}\n`)
 				console.log(`Created (${index + 1}/${selected.length}): ${id}, ${durationSeconds.toFixed(1)} seconds`)
 			} finally {
-				server.stop(true)
+				await server.stop(true)
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error)

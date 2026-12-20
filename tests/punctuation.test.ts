@@ -47,7 +47,7 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 		// Positive control: the missing PDF space really does turn the period into a spoken word.
 		const merged = "The workflow.This thesis continues."
 		expect(tokenize(merged).words.some((word) => word && merged.slice(word.start, word.end) === ".")).toBe(true)
-		for (const sentence of [
+		for (const sample of [
 			"22",
 			"2026",
 			"Adrián Rošinec iii",
@@ -55,17 +55,17 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 			"The “reproducibility crisis” continues.",
 			"Modern MD creates a “data deluge”.",
 		]) {
-			const result = tokenize(sentence)
-			const written = [...sentence.matchAll(/[\p{L}\p{M}\p{N}]+(?:[-‐‑'’][\p{L}\p{M}\p{N}]+)*/gu)]
+			const result = tokenize(sample)
+			const written = [...sample.matchAll(/[\p{L}\p{M}\p{N}]+(?:[-‐‑'’][\p{L}\p{M}\p{N}]+)*/gu)]
 			expect(
 				result.words.every(
-					(word) => word === null || (word.start >= 0 && word.end <= sentence.length && word.end > word.start),
+					(word) => word === null || (word.start >= 0 && word.end <= sample.length && word.end > word.start),
 				),
 			).toBe(true)
 			for (const word of written)
 				expect(
 					result.words.some((span) => span?.start === word.index && span.end === word.index + word[0].length),
-					`${sentence}: ${word[0]}`,
+					`${sample}: ${word[0]}`,
 				).toBe(true)
 		}
 		const compound = "pre-exascale computing."
@@ -76,6 +76,6 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 		expect(compoundTokens.words.some((word) => word?.start === 0 && word.end === 12)).toBe(true)
 	} finally {
 		phonemizer?.dispose()
-		server.stop(true)
+		await server.stop(true)
 	}
 })

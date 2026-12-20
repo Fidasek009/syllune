@@ -1,12 +1,11 @@
 import { defineBackground } from "#imports"
+import { isExtensionPageSender } from "@/extension/sender.ts"
+import { isEmbeddedPdfResult, isReaderMessage, readingMessages, startReadingMessage } from "@/reading/messages.ts"
+import { isPdfReaderContext, isPdfReaderUrl } from "@/reading/pdf-reader.ts"
+import { commandPdf } from "@/reading/pdf-transport.ts"
+import { parsePdfReaders, parseReadingState, readingKeys, readingLocks } from "@/reading/state.ts"
+import { installSpeechBroker } from "@/speech/broker.ts"
 import { type Browser, browser } from "wxt/browser"
-
-import { isExtensionPageSender } from "../extension/sender.ts"
-import { isEmbeddedPdfResult, isReaderMessage, readingMessages, startReadingMessage } from "../reading/messages.ts"
-import { isPdfReaderContext, isPdfReaderUrl } from "../reading/pdf-reader.ts"
-import { commandPdf } from "../reading/pdf-transport.ts"
-import { parsePdfReaders, parseReadingState, readingKeys, readingLocks } from "../reading/state.ts"
-import { installSpeechBroker } from "../speech/broker.ts"
 
 type StartReading = {
 	tabId: number
@@ -15,14 +14,23 @@ type StartReading = {
 	pageUrl?: string | undefined
 }
 
+async function installed(reason: string) {
+	await browser.contextMenus.removeAll()
+	browser.contextMenus.create({ id: "read-selection", title: "Read selection", contexts: ["selection"] })
+	browser.contextMenus.create({ id: "read-page", title: "Read this page", contexts: ["page"] })
+	if (reason === "install") await browser.tabs.create({ url: browser.runtime.getURL("/voices.html") })
+}
+
 export default defineBackground(() => {
 	const extensionRoot = browser.runtime.getURL("/")
+	const pdfReaderTimeoutMs = 3000
+	const pdfReaderPollMs = 25
 	const pdfContext = async (tabId: number, sourceUrl?: string, sourceTab?: number) => {
 		const contexts = await browser.runtime.getContexts({ contextTypes: ["TAB"], tabIds: [tabId], frameIds: [0] })
 		return contexts.find((context) => isPdfReaderContext(context, tabId, extensionRoot, sourceUrl, sourceTab))
 	}
 	const pdfReader = async (tabId: number, sourceUrl: string, sourceTab: number, expectedUrl?: string) => {
-		const deadline = performance.now() + 3_000
+		const deadline = performance.now() + pdfReaderTimeoutMs
 		do {
 			const tab = await browser.tabs.get(tabId).catch(() => undefined)
 			if (!tab) return undefined
@@ -38,7 +46,9 @@ export default defineBackground(() => {
 					if (!expectedUrl) return undefined
 				}
 			}
-			await new Promise<void>((resolve) => setTimeout(resolve, 25))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, pdfReaderPollMs)
+			})
 		} while (performance.now() < deadline)
 		throw new Error("The PDF reader is still opening. Try again when it finishes.")
 	}
@@ -84,11 +94,8 @@ export default defineBackground(() => {
 		})
 	}
 	installSpeechBroker()
-	browser.runtime.onInstalled.addListener(async (details) => {
-		await browser.contextMenus.removeAll()
-		browser.contextMenus.create({ id: "read-selection", title: "Read selection", contexts: ["selection"] })
-		browser.contextMenus.create({ id: "read-page", title: "Read this page", contexts: ["page"] })
-		if (details.reason === "install") await browser.tabs.create({ url: browser.runtime.getURL("/voices.html") })
+	browser.runtime.onInstalled.addListener((details) => {
+		void installed(details.reason)
 	})
 	const start = async ({ tabId, mode, reveal = false, pageUrl }: StartReading) =>
 		navigator.locks.request(readingLocks.session, async () => {
@@ -141,7 +148,7 @@ export default defineBackground(() => {
 					return
 				}
 				const message = startReadingMessage(mode, reveal)
-				let result
+				let result: unknown
 				try {
 					result = await browser.tabs.sendMessage(tabId, message, { frameId: 0 })
 				} catch {
@@ -152,7 +159,14 @@ export default defineBackground(() => {
 					await openPdf({ tabId, sourceUrl: result.pdf })
 					return
 				}
-				if (result?.error) throw new Error(String(result.error))
+				if (
+					result !== null &&
+					typeof result === "object" &&
+					"error" in result &&
+					typeof result.error === "string" &&
+					result.error
+				)
+					throw new Error(result.error)
 				await browser.storage.session.set({ [readingKeys.currentTab]: tabId })
 			} catch (error) {
 				await browser.action.setBadgeText({ tabId, text: "!" })
@@ -164,7 +178,7 @@ export default defineBackground(() => {
 		})
 	browser.contextMenus.onClicked.addListener((info, tab) => {
 		if (tab?.id !== undefined)
-			return start({
+			void start({
 				tabId: tab.id,
 				mode: info.menuItemId === "read-selection" ? "selection" : "article",
 				pageUrl: info.pageUrl,
@@ -218,16 +232,17 @@ export default defineBackground(() => {
 	browser.tabs.onUpdated.addListener((tabId, change) => {
 		if (change.status === "loading" || change.status === "complete") void cleanReadingTab(tabId, change.status)
 	})
+	// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 	browser.runtime.onMessage.addListener((message: unknown, sender) => {
 		if (
 			!isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), ["/player.html"]) ||
-			!message ||
+			message === null ||
 			typeof message !== "object" ||
 			!("type" in message) ||
 			message.type !== readingMessages.reader ||
 			sender.tab?.id === undefined
 		)
-			return
+			return undefined
 		if (!isReaderMessage(message)) return Promise.resolve({ error: "Invalid reading request." })
 		return browser.tabs.sendMessage(sender.tab.id, message, { frameId: 0 })
 	})

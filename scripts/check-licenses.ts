@@ -23,8 +23,8 @@ const requiredFiles = [
 
 // Verify deliverables, not approval labels. Model/preview questions live in
 // docs/licensing.md; passing this check does not resolve them or certify rights.
-export async function inspectLicenseMaterials(root = process.cwd()): Promise<string[]> {
-	const errors: string[] = []
+export async function inspectLicenseMaterials(root = process.cwd()): Promise<Array<string>> {
+	const errors: Array<string> = []
 	async function checkFile(path: string, sha256?: string) {
 		if (path.startsWith("/") || path.split(/[\\/]/).includes("..")) throw new Error("Invalid source path")
 		const file = Bun.file(join(root, path))

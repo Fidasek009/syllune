@@ -1,16 +1,13 @@
+import { isExtensionBackgroundSender, isExtensionPageSender } from "@/extension/sender.ts"
+import { SpeechEngine } from "@/speech/engine.ts"
+import { SPEECH_HOST_LOCK, SpeechHostLifetime } from "@/speech/host-lifetime.ts"
+import { sendSpeechHost, SPEECH_CLIENT_PORT, SPEECH_SERVER_PORT, speechHostDispatcher } from "@/speech/host-protocol.ts"
+import { SpeechPortRegistry } from "@/speech/port-registry.ts"
+import { SpeechService } from "@/speech/service.ts"
 import { browser } from "wxt/browser"
 
-import { isExtensionBackgroundSender, isExtensionPageSender } from "../../extension/sender.ts"
-import { SpeechEngine } from "../../speech/engine.ts"
-import { SPEECH_HOST_LOCK, SpeechHostLifetime } from "../../speech/host-lifetime.ts"
-import {
-	sendSpeechHost,
-	SPEECH_CLIENT_PORT,
-	SPEECH_SERVER_PORT,
-	speechHostDispatcher,
-} from "../../speech/host-protocol.ts"
-import { SpeechPortRegistry } from "../../speech/port-registry.ts"
-import { SpeechService } from "../../speech/service.ts"
+const MAX_CLOSE_FAILURES = 3
+const CLOSE_RETRY_DELAY_MS = 30_000
 
 const service = new SpeechService(new SpeechEngine())
 const lifetime = new SpeechHostLifetime()
@@ -37,9 +34,9 @@ function requestClose() {
 			if (delay === undefined || delay > 0) {
 				closeFailures = 0
 				scheduleClose()
-			} else if (++closeFailures <= 3 && alive && !closeTimer) {
+			} else if (++closeFailures <= MAX_CLOSE_FAILURES && alive && !closeTimer) {
 				// Malformed/no replies must not create a zero-delay wakeup loop.
-				closeTimer = setTimeout(requestClose, 30_000)
+				closeTimer = setTimeout(requestClose, CLOSE_RETRY_DELAY_MS)
 			}
 		},
 		() =>
@@ -50,8 +47,12 @@ function requestClose() {
 				lifetime.reopen()
 				// A failed close must not create a reconnect/wakeup loop. New reader
 				// activity resets this small retry budget and its lifetime deadline.
-				if (++closeFailures <= 3 && !closeTimer && lifetime.closeDelay(performance.now()) !== undefined)
-					closeTimer = setTimeout(requestClose, 30_000)
+				if (
+					++closeFailures <= MAX_CLOSE_FAILURES &&
+					!closeTimer &&
+					lifetime.closeDelay(performance.now()) !== undefined
+				)
+					closeTimer = setTimeout(requestClose, CLOSE_RETRY_DELAY_MS)
 			}),
 	)
 }
@@ -121,9 +122,11 @@ const backgroundCommands = speechHostDispatcher({
 		return { ok: true }
 	},
 })
+// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
 	if (alive && isExtensionBackgroundSender(sender, browser.runtime.id, browser.runtime.getURL("/")))
 		return backgroundCommands(message)
+	return undefined
 })
 window.addEventListener("pagehide", () => {
 	alive = false

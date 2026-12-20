@@ -1,6 +1,6 @@
-import { captureContinuation, concatDocuments, type ReadingPoint, sourceRange } from "../src/reading/document.ts"
-import { readingPartCharacters } from "../src/reading/limits.ts"
-import { captureWebSelection } from "../src/reading/selection.ts"
+import { captureContinuation, concatDocuments, type ReadingPoint, sourceRange } from "@/reading/document.ts"
+import { readingPartCharacters } from "@/reading/limits.ts"
+import { captureWebSelection } from "@/reading/selection.ts"
 
 function assert(value: unknown, message: string): asserts value {
 	if (!value) throw new Error(message)
@@ -67,7 +67,7 @@ function checkContinuousWeb() {
 	select(document.querySelector("p")!, 0, 5)
 	const breaks = captureWebSelection()
 	assert(breaks.selected.text.length <= readingPartCharacters, "Layout breaks exceeded the portion budget")
-	let afterBreaks = breaks.next ? captureContinuation(breaks.next) : undefined
+	const afterBreaks = breaks.next ? captureContinuation(breaks.next) : undefined
 	assert(afterBreaks?.document.text.endsWith("End."), "Continuation lost text after layout breaks")
 	return { initialCaptureMs, characters: result.length, parts, selectedChromePreserved: true, exactSelection: true }
 }

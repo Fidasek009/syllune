@@ -1,4 +1,4 @@
-import type {} from "../src/reading/bridge.ts"
+import type {} from "@/reading/bridge.ts"
 
 import { pageScript } from "./page-script.ts"
 
@@ -34,7 +34,9 @@ export async function inspectPdf(target: string) {
 	return {
 		pages: document.querySelectorAll(".pdf-page").length,
 		characters: response.text.length,
-		highlighted: [...(CSS.highlights?.get("read-aloud-current-word") ?? [])].map((range) => range.toString()).join(""),
+		highlighted: [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
+			.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
+			.join(""),
 		content: response.text.includes("Molecular Dynamics") && response.text.includes("Declaration"),
 	}
 }
@@ -47,10 +49,12 @@ export async function inspectDistantPdf(target: string) {
 	const response = await host({ session, command: "document" })
 	if (!("text" in response) || typeof response.text !== "string") throw Error("PDF document text is unavailable")
 	const start = response.text.lastIndexOf(target)
-	if (start < 10000) throw Error("Distant-page fixture missing")
+	if (start < 10_000) throw Error("Distant-page fixture missing")
 	await host({ session, command: "highlight", start, end: start + target.length })
 	return {
-		highlighted: [...(CSS.highlights?.get("read-aloud-current-word") ?? [])].map((range) => range.toString()).join(""),
+		highlighted: [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
+			.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
+			.join(""),
 		scroll: scrollY,
 		textPages: [...document.querySelectorAll(".textLayer")].filter((layer) => layer.childNodes.length).length,
 	}

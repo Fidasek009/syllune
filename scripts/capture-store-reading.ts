@@ -102,7 +102,7 @@ type PlaybackState = {
 }
 
 async function playerState(action: "play" | "pause", expected: string): Promise<PlaybackState> {
-	const probe = window as unknown as { __probeAudio: { elements: HTMLAudioElement[] } }
+	const probe = window as unknown as { __probeAudio: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
 	if (error) throw new Error(error)
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
@@ -159,7 +159,7 @@ export async function captureStoreReading(): Promise<void> {
 	const target = async (kind: "service_worker" | "iframe"): Promise<string> => {
 		const found = await waitFor(
 			async () => {
-				const { targetInfos } = await view.cdp<{ targetInfos: { targetId: string; type: string; url: string }[] }>(
+				const { targetInfos } = await view.cdp<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>(
 					"Target.getTargets",
 				)
 				return targetInfos.find((item) => item.type === kind && item.url.startsWith(`chrome-extension://${id}/`))

@@ -33,23 +33,11 @@ function askAccess({
 			cleanup()
 			resolve(response)
 		}
-		const cleanup = () => {
-			signal.removeEventListener("abort", abort)
-			allow.onclick = null
-			if (alternative) alternative.onclick = null
-		}
-		let alternative: HTMLButtonElement | undefined
-		if (fallback) {
-			alternative = document.createElement("button")
-			alternative.textContent = fallback
-			alternative.onclick = () => finish(undefined)
-			actions.append(alternative)
-		}
-		signal.addEventListener("abort", abort, { once: true })
-		allow.onclick = () => {
+		const onAlternative = () => finish(undefined)
+		const onAllow = () => {
 			allow.disabled = true
-			void request((message) => {
-				explanation.textContent = message + " "
+			void request((note) => {
+				explanation.textContent = note + " "
 			})
 				.then((response) => {
 					if (response) finish(response)
@@ -62,6 +50,20 @@ function askAccess({
 					allow.textContent = "Try again"
 				})
 		}
+		const cleanup = () => {
+			signal.removeEventListener("abort", abort)
+			allow.removeEventListener("click", onAllow)
+			alternative?.removeEventListener("click", onAlternative)
+		}
+		let alternative: HTMLButtonElement | undefined
+		if (fallback) {
+			alternative = document.createElement("button")
+			alternative.textContent = fallback
+			alternative.addEventListener("click", onAlternative)
+			actions.append(alternative)
+		}
+		signal.addEventListener("abort", abort, { once: true })
+		allow.addEventListener("click", onAllow)
 	})
 }
 
@@ -79,40 +81,47 @@ async function chooseFile(status: HTMLElement, signal: AbortSignal): Promise<Res
 	input.hidden = true
 	const choose = document.createElement("button")
 	choose.textContent = "Choose PDF"
-	choose.onclick = () => input.click()
+	const onChoose = () => input.click()
+	choose.addEventListener("click", onChoose)
 	const actions = document.createElement("span")
 	actions.className = "status-actions"
 	actions.append(choose)
 	status.replaceChildren(explanation, actions, input)
 	let settings: HTMLButtonElement | undefined
+	const onSettings = () => {
+		void browser.tabs.create({ url: `chrome://extensions/?id=${browser.runtime.id}` }).catch(() => undefined)
+		explanation.textContent =
+			"Turn on “Allow access to file URLs”. Chrome reloads Syllune when the switch changes, so reopen this PDF."
+	}
 	if (import.meta.env.BROWSER !== "firefox") {
 		settings = document.createElement("button")
 		settings.textContent = "Open settings"
-		settings.onclick = () => {
-			void browser.tabs.create({ url: `chrome://extensions/?id=${browser.runtime.id}` }).catch(() => undefined)
-			explanation.textContent =
-				"Turn on “Allow access to file URLs”. Chrome reloads Syllune when the switch changes, so reopen this PDF."
-		}
+		settings.addEventListener("click", onSettings)
 		actions.append(settings)
 	}
 	const stop = () => {
-		input.onchange = null
-		choose.onclick = null
-		if (settings) settings.onclick = null
+		input.removeEventListener("change", onFileChange)
+		choose.removeEventListener("click", onChoose)
+		settings?.removeEventListener("click", onSettings)
 	}
+	let resolveFile!: (selected: File) => void
+	const onFileChange = () => {
+		const selected = input.files?.[0]
+		if (!selected) return
+		signal.removeEventListener("abort", abortFile)
+		stop()
+		resolveFile(selected)
+	}
+	const abortFile = () => {
+		stop()
+		rejectFile(signal.reason)
+	}
+	let rejectFile!: (reason: unknown) => void
 	const file = await new Promise<File>((resolve, reject) => {
-		const abort = () => {
-			stop()
-			reject(signal.reason)
-		}
-		signal.addEventListener("abort", abort, { once: true })
-		input.onchange = () => {
-			const selected = input.files?.[0]
-			if (!selected) return
-			signal.removeEventListener("abort", abort)
-			stop()
-			resolve(selected)
-		}
+		resolveFile = resolve
+		rejectFile = reject
+		signal.addEventListener("abort", abortFile, { once: true })
+		input.addEventListener("change", onFileChange)
 	})
 	status.textContent = "Opening PDF…"
 	return new Response(file)
@@ -141,8 +150,8 @@ async function localPdf(url: URL, signal: AbortSignal, status: HTMLElement): Pro
 					return undefined
 				}
 				try {
-					const response = await read()
-					if (response.ok) return response
+					const attempt = await read()
+					if (attempt.ok) return attempt
 				} catch {
 					signal.throwIfAborted()
 				}
@@ -197,7 +206,7 @@ export async function fetchPdf(url: URL, signal: AbortSignal, status: HTMLElemen
 				}
 			},
 		})
-		if (!response) throw new Error("The PDF could not be opened.")
+		if (!response) throw new Error("The PDF could not be opened.", { cause })
 		status.textContent = "Opening PDF…"
 		return response
 	}

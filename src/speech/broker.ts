@@ -1,7 +1,7 @@
+import { isExtensionPageSender } from "@/extension/sender.ts"
+import { localKeys } from "@/extension/storage.ts"
 import { type Browser, browser } from "wxt/browser"
 
-import { isExtensionPageSender } from "../extension/sender.ts"
-import { localKeys } from "../extension/storage.ts"
 import { SpeechEngine } from "./engine.ts"
 import { SPEECH_HOST_LOCK, SpeechHostLifetime } from "./host-lifetime.ts"
 import {
@@ -17,9 +17,12 @@ import { SpeechService } from "./service.ts"
 import { installedVoices } from "./vault.ts"
 import { voiceLock } from "./voice-store.ts"
 
+const HOST_STARTUP_TIMEOUT_MS = 10_000
+
+const isPage = (sender: Browser.runtime.MessageSender | undefined, path: string) =>
+	isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), [path])
+
 export function installSpeechBroker() {
-	const isPage = (sender: Browser.runtime.MessageSender | undefined, path: string) =>
-		isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), [path])
 	// IndexedDB model storage can be partitioned in an embedded frame. Unlike
 	// IndexedDB, browser.storage.local remains extension-scoped there.
 	const firefoxService =
@@ -61,7 +64,7 @@ export function installSpeechBroker() {
 		if (host) return
 		let timer: ReturnType<typeof setTimeout> | undefined
 		const waiting = new Promise<void>((resolve, reject) => {
-			timer = setTimeout(() => reject(new Error("The speech host could not start")), 10_000)
+			timer = setTimeout(() => reject(new Error("The speech host could not start")), HOST_STARTUP_TIMEOUT_MS)
 			connected = () => {
 				clearTimeout(timer)
 				resolve()
@@ -70,7 +73,7 @@ export function installSpeechBroker() {
 		// Chrome service workers cannot create DOM workers. The client list
 		// supports all declared Chrome versions, unlike offscreen.hasDocument().
 		try {
-			const scope = globalThis as unknown as { clients: { matchAll(): Promise<{ url: string }[]> } }
+			const scope = globalThis as unknown as { clients: { matchAll(): Promise<Array<{ url: string }>> } }
 			const existing = (await scope.clients.matchAll()).some(
 				(client) => client.url === browser.runtime.getURL("/inference.html"),
 			)
@@ -122,9 +125,11 @@ export function installSpeechBroker() {
 				}
 			}),
 	})
+	// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 	browser.runtime.onMessage.addListener((message: unknown, sender) => {
 		if (isPage(sender, "/player.html")) return playerCommands(message)
 		if (!firefoxService && isPage(sender, "/inference.html")) return inferenceCommands(message)
+		return undefined
 	})
 	browser.runtime.onConnect.addListener((port) => {
 		if (port.name === SPEECH_SERVER_PORT && isPage(port.sender, "/inference.html")) {

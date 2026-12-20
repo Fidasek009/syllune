@@ -1,4 +1,5 @@
-import { voices as catalog } from "../src/speech/catalog.ts"
+import { voices as catalog } from "@/speech/catalog.ts"
+
 import { pageScript } from "./page-script.ts"
 import {
 	chromeExtensionId,
@@ -21,15 +22,15 @@ for (const browser of ["chrome", "firefox"]) {
 }
 // Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
 const view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
-const requests: string[] = []
+const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []
 const requestUrls = new Map<string, string>()
-const retried: string[] = []
+const retried: Array<string> = []
 const waitFor = (expression: string, accept: (value: string) => boolean) =>
 	poll(() => view.evaluate<string>(expression), accept, 30)
 
-interface PreviewAudioObservation {
-	__previewFailures: { url: string; error: string; media?: string }[]
+type PreviewAudioObservation = {
+	__previewFailures: Array<{ url: string; error: string; media?: string }>
 	__previewAudio?: HTMLAudioElement
 }
 
@@ -47,7 +48,7 @@ function installPreviewAudioObservation() {
 					probe.__previewFailures.push({
 						url: audio.currentSrc,
 						error: String(error),
-						...(audio.error ? { media: audio.error.message } : {}),
+						...(audio.error ? { media: audio.error.message } : undefined),
 					})
 					throw error
 				})
@@ -86,7 +87,7 @@ try {
 	await view.cdp("Page.addScriptToEvaluateOnNewDocument", {
 		source: pageScript(installPreviewAudioObservation),
 	})
-	const exceptions: string[] = []
+	const exceptions: Array<string> = []
 	view.addEventListener("Runtime.exceptionThrown", (event: any) => {
 		exceptions.push(JSON.stringify(event.data.exceptionDetails))
 	})

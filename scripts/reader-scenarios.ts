@@ -1,17 +1,18 @@
 import type { browser } from "wxt/browser"
 
-import { playbackCopy } from "../src/playback/copy.ts"
+import { playbackCopy } from "@/playback/copy.ts"
+
 import { failNextPlayback } from "./check-player-controls.ts"
 import { pageScript } from "./page-script.ts"
 import { assert, waitFor } from "./probe-helpers.ts"
 
-export interface RecoveryDriver {
+export type RecoveryDriver = {
 	player<T>(expression: string): Promise<T>
 	source<T>(expression: string): Promise<T>
 	pressPlay(): Promise<void>
 	readSelectionFromMenu(): Promise<void>
 }
-export interface SelectionScope {
+export type SelectionScope = {
 	text: string
 	session: string
 }

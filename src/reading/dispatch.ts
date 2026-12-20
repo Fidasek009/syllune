@@ -4,7 +4,7 @@ import { concatDocuments, type ReadingDocument } from "./document.ts"
 import { isReaderRequest, type ReaderHost, type ReaderResponse } from "./host.ts"
 import { readerSize } from "./layout.ts"
 
-interface ReaderSurface {
+type ReaderSurface = {
 	session: ReaderSession<ReadingDocument>
 	selection(): ReadingDocument | undefined | (() => Promise<ReadingDocument>)
 	continuation(): ReadingDocument | undefined | Promise<ReadingDocument | undefined>
@@ -29,7 +29,7 @@ export function createReaderDispatcher(surface: ReaderSurface): (message: unknow
 					return { text: session.source.text, more: session.source.more ?? false }
 				case "extend": {
 					const source = session.source
-					if (!source || message.offset !== source.text.length) throw new Error("The reading scope has changed.")
+					if (message.offset !== source?.text.length) throw new Error("The reading scope has changed.")
 					if (extending?.source === source) return await extending.result
 					if (!source.more) return { text: null, more: false }
 					const revision = session.revision

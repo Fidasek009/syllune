@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 
 import { alignWords, tokenizeEvents } from "../src/speech/phonemes.ts"
 
-const map = Object.fromEntries([..."^_$ ab.cˈ"].map((symbol, id) => [symbol, [id]]))
+const map = Object.fromEntries(Array.from("^_$ ab.cˈ").map((symbol, id) => [symbol, [id]]))
 
 test("word spans use UTF-16 offsets and keep expanded numbers attached to the original word", () => {
 	const tokens = tokenizeEvents(
@@ -42,7 +42,7 @@ test("alignment uses actual acoustic frames and rejects malformed outputs", () =
 	expect(() =>
 		alignWords(
 			tokens,
-			tokens.ids.map(() => NaN),
+			tokens.ids.map(() => Number.NaN),
 			512,
 		),
 	).toThrow()
@@ -114,7 +114,7 @@ test("skipping IPA never disguises broken model framing, invalid IDs or wholly u
 		delete malformed[symbol]
 		expect(() => tokenizeEvents("a", events, malformed)).toThrow("Invalid voice phoneme map")
 	}
-	for (const ids of [[], [-1], [NaN], [1.1]])
+	for (const ids of [[], [-1], [Number.NaN], [1.1]])
 		expect(() => tokenizeEvents("a", events, { ...map, a: ids })).toThrow("Invalid voice phoneme map")
 	expect(() => tokenizeEvents("a", events, map, { a: [] })).toThrow("no pronounceable words")
 	expect(() => tokenizeEvents("", [], map)).toThrow("no pronounceable words")

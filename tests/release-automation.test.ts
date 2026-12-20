@@ -25,7 +25,7 @@ test("release retries recover after draft creation, partial upload and publicati
 			let uploaded = false
 			let failed = false
 			let creations = 0
-			const run = async (args: string[]) => {
+			const run = async (args: Array<string>) => {
 				const command = args[1]
 				if (command === "view")
 					return {
@@ -38,7 +38,7 @@ test("release retries recover after draft creation, partial upload and publicati
 				}
 				if (command === "upload") uploaded = true
 				if (command === "edit") {
-					expect(uploaded).toBe(true)
+					if (!uploaded) throw new Error("Release edit attempted before upload")
 					draft = false
 				}
 				if (command === "download")
@@ -66,9 +66,9 @@ test("published releases repair missing assets but refuse to overwrite changed b
 	const missing = join(temp, "missing.zip")
 	await Bun.write(existing, "immutable")
 	await Bun.write(missing, "missing artifact")
-	const uploads: string[][] = []
+	const uploads: Array<Array<string>> = []
 	let contents = "immutable"
-	const run = async (args: string[]) => {
+	const run = async (args: Array<string>) => {
 		if (args[1] === "view")
 			return { exitCode: 0, stdout: JSON.stringify({ isDraft: false, assets: [{ name: "existing.zip" }] }) }
 		if (args[1] === "download") await Bun.write(join(args[args.indexOf("--dir") + 1]!, "existing.zip"), contents)

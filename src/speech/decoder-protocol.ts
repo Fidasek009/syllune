@@ -10,7 +10,7 @@ export type DecoderResponse =
 	| { id: number; ok: false; error: string }
 
 export function isDecoderRequest(value: unknown): value is DecoderRequest {
-	if (!value || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id)) return false
+	if (value === null || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id)) return false
 	if (!("type" in value)) return false
 	if (value.type === "load")
 		return "model" in value && Object.prototype.toString.call(value.model) === "[object ArrayBuffer]"
@@ -27,7 +27,7 @@ export function isDecoderRequest(value: unknown): value is DecoderRequest {
 }
 
 export function isDecoderResponse(value: unknown): value is DecoderResponse {
-	if (!value || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id)) return false
+	if (value === null || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id)) return false
 	if (!("ok" in value)) return false
 	if (value.ok === false) return "error" in value && typeof value.error === "string"
 	if (!("type" in value)) return false

@@ -20,7 +20,7 @@ export type SpeechHostCommand =
 
 export type SpeechHostReply = { ok: boolean }
 export type SpeechHostResponse<C extends SpeechHostCommand> = C extends { type: "installed-voices" }
-	? string[]
+	? Array<string>
 	: SpeechHostReply
 
 type SpeechHostHandlers = {
@@ -35,13 +35,13 @@ type SpeechHostHandlers = {
 export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 	return (command: unknown): Promise<unknown> | undefined => {
 		if (
-			!command ||
+			command === null ||
 			typeof command !== "object" ||
 			!("type" in command) ||
 			typeof command.type !== "string" ||
 			!Object.hasOwn(handlers, command.type)
 		)
-			return
+			return undefined
 		if (
 			command.type === "speech-voice-deleted" &&
 			(!("id" in command) || typeof command.id !== "string" || !command.id || command.id.length > MAX_VOICE_ID_LENGTH)
@@ -53,7 +53,7 @@ export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 }
 
 export function isSpeechHostReply(response: unknown): response is SpeechHostReply {
-	return !!response && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
+	return response !== null && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
 }
 
 /** Outgoing commands and their replies share the same contract in all hosts. */

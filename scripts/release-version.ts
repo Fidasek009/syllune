@@ -1,9 +1,12 @@
 // Stable SemVer maps directly to both browsers' manifest version fields.
-export function parseVersion(version: string, release = false): number[] {
+const maxVersionComponent = 65_535
+
+export function parseVersion(version: string, release = false): Array<number> {
 	if (/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version)?.[0] !== version)
 		throw new Error(`Expected stable semantic version X.Y.Z, received ${version}`)
 	const parts = version.split(".").map(Number)
-	if (parts.some((part) => part > 65535)) throw new Error("Browser version components cannot exceed 65535")
+	if (parts.some((part) => part > maxVersionComponent))
+		throw new Error(`Browser version components cannot exceed ${maxVersionComponent}`)
 	if (release && parts.every((part) => part === 0)) throw new Error("0.0.0 is a development placeholder, not a release")
 	return parts
 }
@@ -23,17 +26,18 @@ export function buildVersion(env: Record<string, string | undefined> = process.e
 	}
 	// Explicit build input is for source review/local reproduction. Package version
 	// is deliberately irrelevant; untagged development builds use a fixed sentinel.
+	// eslint-disable-next-line typescript/prefer-nullish-coalescing -- Empty env must fall back
 	const version = env.RELEASE_VERSION || "0.0.0"
 	parseVersion(version)
 	return version
 }
 
-export function validateRelease(tag: string, previousTags: string[]): string {
+export function validateRelease(tag: string, previousTags: Array<string>): string {
 	const version = versionFromTag(tag)
 	const current = parseVersion(version, true)
 	for (const previousTag of previousTags) {
 		if (previousTag === tag) continue
-		let previous: number[]
+		let previous: Array<number>
 		try {
 			previous = parseVersion(versionFromTag(previousTag))
 		} catch {

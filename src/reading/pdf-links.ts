@@ -1,7 +1,7 @@
 export type PdfRect = readonly [number, number, number, number]
 
 /** A PDF.js link annotation reduced to the fields the reader acts on. */
-export interface PdfLinkAnnotation {
+export type PdfLinkAnnotation = {
 	rect: PdfRect
 	quadPoints?: unknown
 	overlaidText?: unknown
@@ -16,7 +16,7 @@ export function isPdfLinkAnnotation(value: unknown): value is PdfLinkAnnotation 
 	const data = value as Record<string, unknown>
 	if (data.subtype !== "Link" || data.hidden === true) return false
 	const rect = data.rect
-	if (!Array.isArray(rect) || rect.length !== 4 || !rect.every((value) => Number.isFinite(value))) return false
+	if (!Array.isArray(rect) || rect.length !== 4 || !rect.every((entry) => Number.isFinite(entry))) return false
 	if (typeof data.url === "string") return true
 	return typeof data.dest === "string" || (Array.isArray(data.dest) && data.dest.length > 0)
 }
@@ -36,11 +36,11 @@ function finite(value: unknown): number | undefined {
 }
 
 // PDF.js normalizes each quad to [minX, maxY, maxX, maxY, minX, minY, maxX, minY].
-function quadRects(value: unknown): PdfRect[] | undefined {
+function quadRects(value: unknown): Array<PdfRect> | undefined {
 	if (typeof value !== "object" || value === null || !("length" in value)) return undefined
 	const points = value as ArrayLike<unknown>
 	if (points.length === 0 || points.length % 8 !== 0) return undefined
-	const rects: PdfRect[] = []
+	const rects: Array<PdfRect> = []
 	for (let index = 0; index < points.length; index += 8) {
 		const left = finite(points[index + 4])
 		const bottom = finite(points[index + 5])
@@ -53,17 +53,17 @@ function quadRects(value: unknown): PdfRect[] | undefined {
 }
 
 /** One hotspot per quadrilateral so wrapped links do not cover the gaps between lines. */
-export function linkRects(link: PdfLinkAnnotation): readonly PdfRect[] {
+export function linkRects(link: PdfLinkAnnotation): ReadonlyArray<PdfRect> {
 	return quadRects(link.quadPoints) ?? [link.rect]
 }
 
-function destinationMode(dest: readonly unknown[]): unknown {
+function destinationMode(dest: ReadonlyArray<unknown>): unknown {
 	const mode = dest[1]
 	return typeof mode === "object" && mode !== null && "name" in mode ? (mode as { name?: unknown }).name : undefined
 }
 
 /** PDF user-space y of the view top, or undefined when the destination page starts at the top. */
-export function destinationTop(dest: readonly unknown[]): number | undefined {
+export function destinationTop(dest: ReadonlyArray<unknown>): number | undefined {
 	switch (destinationMode(dest)) {
 		case "XYZ":
 			return finite(dest[3])

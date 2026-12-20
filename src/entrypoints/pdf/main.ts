@@ -1,38 +1,43 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 
-import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist"
-import { browser } from "wxt/browser"
-
-import { isExtensionBackgroundSender } from "../../extension/sender.ts"
-import { readingPartEnd } from "../../reading/chunks.ts"
-import { createReaderDispatcher } from "../../reading/dispatch.ts"
+import { isExtensionBackgroundSender } from "@/extension/sender.ts"
+import { readingPartEnd } from "@/reading/chunks.ts"
+import { createReaderDispatcher } from "@/reading/dispatch.ts"
 import {
 	concatDocuments,
 	overlappingRuns,
 	type ReadingDocument,
 	sourceRange,
 	type TextRun,
-} from "../../reading/document.ts"
-import { currentWordHighlight, paintReaderHighlight } from "../../reading/layout.ts"
-import { readingPartCharacters } from "../../reading/limits.ts"
-import { sourceChangedMessage } from "../../reading/messages.ts"
-import { normalizeDocument } from "../../reading/normalize.ts"
-import { fetchPdf } from "../../reading/pdf-access.ts"
-import { isPdfCommand, type PdfCommand } from "../../reading/pdf-control.ts"
-import { pdfMarginLines, pdfReadingDocument, type PdfReadingPage } from "../../reading/pdf-decorations.ts"
-import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "../../reading/pdf-links.ts"
-import { continuationStart, selectionBounds, selectionContinues, sliceDocument } from "../../reading/selection.ts"
-import { ReaderSession } from "../../reading/session.ts"
-import { parsePdfReaders, readingKeys } from "../../reading/state.ts"
+} from "@/reading/document.ts"
+import { currentWordHighlight, paintReaderHighlight } from "@/reading/layout.ts"
+import { readingPartCharacters } from "@/reading/limits.ts"
+import { sourceChangedMessage } from "@/reading/messages.ts"
+import { normalizeDocument } from "@/reading/normalize.ts"
+import { fetchPdf } from "@/reading/pdf-access.ts"
+import { isPdfCommand, type PdfCommand } from "@/reading/pdf-control.ts"
+import { pdfMarginLines, pdfReadingDocument, type PdfReadingPage } from "@/reading/pdf-decorations.ts"
+import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "@/reading/pdf-links.ts"
+import { continuationStart, selectionBounds, selectionContinues, sliceDocument } from "@/reading/selection.ts"
+import { ReaderSession } from "@/reading/session.ts"
+import { parsePdfReaders, readingKeys } from "@/reading/state.ts"
+import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist"
+import { browser } from "wxt/browser"
 import "pdfjs-dist/web/pdf_viewer.css"
-import "../../reading/current-word.css"
+import "@/reading/current-word.css"
 import "./style.css"
 
-const pages = document.querySelector<HTMLDivElement>("#pages")!
-const status = document.querySelector<HTMLParagraphElement>("#status")!
-const controls = document.querySelector<HTMLDivElement>("#controls")!
-const zoomControls = document.querySelector<HTMLDivElement>("#zoom")!
-const zoomLevel = document.querySelector<HTMLSpanElement>("#zoom-level")!
+function element<T extends Element>(selector: string): T {
+	const found = document.querySelector<T>(selector)
+	if (!found) throw new Error(`PDF reader control is missing: ${selector}`)
+	return found
+}
+
+const pages = element<HTMLDivElement>("#pages")
+const status = element<HTMLParagraphElement>("#status")
+const controls = element<HTMLDivElement>("#controls")
+const zoomControls = element<HTMLDivElement>("#zoom")
+const zoomLevel = element<HTMLSpanElement>("#zoom-level")
 const params = new URLSearchParams(location.search)
 const highlightKey = currentWordHighlight
 const session = new ReaderSession<ReadingDocument>()
@@ -53,17 +58,17 @@ const ownTab = browser.tabs.getCurrent().then((tab) => (tabId = tab?.id))
 const documentReady = Promise.withResolvers<PDFDocumentProxy>()
 void documentReady.promise.catch(() => {})
 
-interface PdfTextRun extends TextRun {
+type PdfTextRun = {
 	node: Text
-}
+} & TextRun
 type Continuation = () => Promise<ReadingDocument | undefined>
-interface ReadingScope {
+type ReadingScope = {
 	document: () => Promise<ReadingDocument>
 	continuation: Continuation | undefined
 	extension?: { page: number; offset: number } | undefined
 }
 type PageTextContent = Awaited<ReturnType<PDFPageProxy["getTextContent"]>>
-interface PageState {
+type PageState = {
 	number: number
 	page: PDFPageProxy
 	canvas: HTMLCanvasElement
@@ -76,7 +81,7 @@ interface PageState {
 	contentReady?: Promise<PageTextContent>
 	margins?: PdfReadingPage["margins"]
 	text: string
-	runs: (PdfTextRun | undefined)[]
+	runs: Array<PdfTextRun | undefined>
 	document?: ReadingDocument
 	textReady?: Promise<void>
 	linksReady?: Promise<void>
@@ -87,7 +92,7 @@ interface PageState {
 const owners = new WeakMap<Text, PageState>()
 const renderers = new Map<Element, PageState>()
 /** Pages are created in order; index 0 is page 1. */
-const pageStates: PageState[] = []
+const pageStates: Array<PageState> = []
 let nextPage: Promise<PageState> | undefined
 let articleSource: ReadingDocument | undefined
 let articleBuilt = false
@@ -98,7 +103,11 @@ function yieldToMain() {
 		scheduler?: { yield?: () => Promise<void> }
 	}
 	const yieldTask = runtime.scheduler?.yield
-	return yieldTask ? yieldTask.call(runtime.scheduler) : new Promise<void>((resolve) => setTimeout(resolve, 0))
+	return yieldTask
+		? yieldTask.call(runtime.scheduler)
+		: new Promise<void>((resolve) => {
+				setTimeout(resolve, 0)
+			})
 }
 
 function pageDocument(state: PageState) {
@@ -169,7 +178,7 @@ function ensureContent(state: PageState): Promise<PageTextContent> {
 		const content = await state.page.getTextContent()
 		state.content = content
 		let text = ""
-		const runs: (PdfTextRun | undefined)[] = []
+		const runs: Array<PdfTextRun | undefined> = []
 		for (const item of content.items) {
 			if (!("str" in item)) continue
 			if (!item.str) {
@@ -188,7 +197,7 @@ function ensureContent(state: PageState): Promise<PageTextContent> {
 		state.runs = runs
 		delete state.document
 		return content
-	})().catch((error) => {
+	})().catch((error: unknown) => {
 		delete state.contentReady
 		throw error
 	}))
@@ -213,7 +222,7 @@ function ensureText(state: PageState): Promise<void> {
 			run.node = node
 			owners.set(node, state)
 		}
-	})().catch((error) => {
+	})().catch((error: unknown) => {
 		delete state.textReady
 		throw error
 	}))
@@ -238,8 +247,9 @@ function ensureLinks(state: PageState): Promise<void> {
 			const overlay = typeof data.overlaidText === "string" ? data.overlaidText : ""
 			let accessible = true
 			for (const rect of linkRects(data)) {
-				const [x1, y1] = state.viewport.convertToViewportPoint(rect[0], rect[1])
-				const [x2, y2] = state.viewport.convertToViewportPoint(rect[2], rect[3])
+				// pdf.js any[] is [x, y] at runtime.
+				const [x1, y1] = state.viewport.convertToViewportPoint(rect[0], rect[1]) as [number, number]
+				const [x2, y2] = state.viewport.convertToViewportPoint(rect[2], rect[3]) as [number, number]
 				const width = Math.abs(x2 - x1)
 				const height = Math.abs(y2 - y1)
 				if (width < 1 || height < 1) continue
@@ -297,7 +307,7 @@ async function goToDestination(dest: unknown) {
 	const pdf = await documentReady.promise
 	const target = typeof dest === "string" ? await pdf.getDestination(dest) : dest
 	if (!Array.isArray(target) || current !== navigation) return
-	const ref = target[0]
+	const ref = target[0] as unknown
 	let pageNumber: number | undefined
 	if (isPageRef(ref)) {
 		pageNumber = pdf.cachedPageNumber(ref) ?? (await pdf.getPageIndex(ref)) + 1
@@ -308,13 +318,13 @@ async function goToDestination(dest: unknown) {
 	const page = await pageThrough(pageNumber)
 	if (current !== navigation || !alive) return
 	const top = destinationTop(target)
-	const offset = top === undefined ? 0 : page.viewport.convertToViewportPoint(0, top)[1]
+	const offset = top === undefined ? 0 : (page.viewport.convertToViewportPoint(0, top) as [number, number])[1]
 	const pageTop = page.section.getBoundingClientRect().top + scrollY
 	scrollTo({ top: Math.max(0, pageTop + offset - PAGE_TOP_INSET), behavior: "instant" })
 }
 
 function pageDocuments(from: number, to: number): ReadingDocument {
-	const parts: ReadingDocument[] = []
+	const parts: Array<ReadingDocument> = []
 	for (let number = from; number <= to; number++) {
 		const state = pageStates[number - 1]
 		if (!state) throw new Error("This PDF page is not available.")
@@ -325,8 +335,8 @@ function pageDocuments(from: number, to: number): ReadingDocument {
 
 function pageAt(node: Node): PageState | undefined {
 	if (node instanceof Text) return owners.get(node)
-	const element = node instanceof Element ? node : node.parentElement
-	const section = element?.closest(".pdf-page")
+	const ancestor = node instanceof Element ? node : node.parentElement
+	const section = ancestor?.closest(".pdf-page")
 	return section ? renderers.get(section) : undefined
 }
 
@@ -362,15 +372,14 @@ function selectedDocument(range: Range): ReadingScope | undefined {
 	const source = pageDocuments(bounds.from, bounds.to)
 	const selection = selectionBounds(source, range)
 	const selected = normalizeDocument(sliceDocument(source, selection.start, selection.end), true)
+	const endPage = pageStates[bounds.to - 1]
+	if (!endPage) throw new Error("This PDF page is not available.")
 	if (selectionContinues(selected.text)) {
 		const end = readingPartEnd(source.text, selection.start, readingPartCharacters, selection.end)
-		const offset = continuationStart(source.text.length, pageStates[bounds.to - 1]!.text.length, end)
-		const extension =
-			end < source.text.length
-				? { page: bounds.to, offset }
-				: bounds.to < pageCount
-					? { page: bounds.to + 1, offset: 0 }
-					: undefined
+		const offset = continuationStart(source.text.length, endPage.text.length, end)
+		let extension: ReadingScope["extension"]
+		if (end < source.text.length) extension = { page: bounds.to, offset }
+		else if (bounds.to < pageCount) extension = { page: bounds.to + 1, offset: 0 }
 		return {
 			document: async () => ({
 				...normalizeDocument(sliceDocument(source, selection.start, end), true),
@@ -380,7 +389,7 @@ function selectedDocument(range: Range): ReadingScope | undefined {
 			extension,
 		}
 	}
-	const endPageLength = pageStates[bounds.to - 1]!.text.length
+	const endPageLength = endPage.text.length
 	return {
 		document: async () => selected,
 		continuation: () =>
@@ -600,13 +609,14 @@ async function handleCommand(command: PdfCommand) {
 
 // A synchronous guard leaves unrelated runtime messages for their own receiver.
 // Identity is established before the load routine yields its first document work.
+// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
 	if (
 		!isPdfCommand(message) ||
 		message.tabId !== tabId ||
 		!isExtensionBackgroundSender(sender, browser.runtime.id, browser.runtime.getURL("/"))
 	)
-		return
+		return undefined
 	return (async () => {
 		try {
 			await handleCommand(message)
@@ -647,7 +657,7 @@ window.readAloudHost = createReaderDispatcher({
 		frame.style.height = `${size.height}px`
 		if (size.width !== undefined) controls.style.maxWidth = `${size.width}px`
 	},
-	async highlight(start, end) {
+	async highlight(from, to) {
 		const printed = session.source
 		if (!printed) {
 			paintReaderHighlight(null)
@@ -655,7 +665,7 @@ window.readAloudHost = createReaderDispatcher({
 		}
 		const current = session.revision
 		try {
-			for (const run of overlappingRuns(printed, start, end)) {
+			for (const run of overlappingRuns(printed, from, to)) {
 				const page = owners.get(run.node)
 				if (page) await ensureText(page)
 			}
@@ -664,7 +674,7 @@ window.readAloudHost = createReaderDispatcher({
 			throw new Error("Could not highlight this page. Playback continues.")
 		}
 		if (!session.isCurrent(current) || !alive || !frame) return
-		paintReaderHighlight(sourceRange(printed, start, end))
+		paintReaderHighlight(sourceRange(printed, from, to))
 	},
 })
 
@@ -688,7 +698,7 @@ function queuePaint(item: PageState) {
 			const task = item.page.render({
 				canvas,
 				viewport: item.viewport,
-				...(pixelRatio === 1 ? {} : { transform: [pixelRatio, 0, 0, pixelRatio, 0, 0] }),
+				...(pixelRatio !== 1 && { transform: [pixelRatio, 0, 0, pixelRatio, 0, 0] }),
 			})
 			item.task = task
 			try {
@@ -726,8 +736,9 @@ window.addEventListener(
 	(event) => {
 		if (!event.ctrlKey || !event.cancelable || !event.deltaY) return
 		event.preventDefault()
-		const delta =
-			event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * innerHeight : event.deltaY
+		let delta = event.deltaY
+		if (event.deltaMode === 1) delta *= 16
+		else if (event.deltaMode === 2) delta *= innerHeight
 		zoomTo(zoom * Math.exp(-delta * 0.0025))
 	},
 	{ passive: false },
@@ -771,7 +782,7 @@ window.addEventListener(
 async function collectPages(from: number, onPage?: (number: number, total: number) => void) {
 	const revision = session.revision
 	const pdf = await documentReady.promise
-	const parts: PdfReadingPage[] = []
+	const parts: Array<PdfReadingPage> = []
 	for (let number = from; number <= pdf.numPages; number++) {
 		if (!alive) throw new Error("This PDF reader has closed.")
 		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
@@ -812,8 +823,8 @@ async function articleDocument(): Promise<ReadingDocument> {
 }
 
 /** Use all cached margin evidence, but emit only the current page portion. */
-function readingPageSlice(state: PageState, start: number, end: number): ReadingDocument {
-	const parts: PdfReadingPage[] = []
+function readingPageSlice(state: PageState, from: number, end: number): ReadingDocument {
+	const parts: Array<PdfReadingPage> = []
 	let current = 0
 	for (const context of pageStates) {
 		if (!context.content) continue
@@ -829,30 +840,27 @@ function readingPageSlice(state: PageState, start: number, end: number): Reading
 			)),
 		})
 	}
-	return pdfReadingDocument(parts, current, start, current + 1)
+	return pdfReadingDocument(parts, current, from, current + 1)
 }
 
 /** One following PDF portion, with a cursor for subsequent extension. */
 async function continuationDocument(pageNumber: number, offset: number): Promise<ReadingDocument | undefined> {
 	const revision = session.revision
 	const pdf = await documentReady.promise
-	const parts: ReadingDocument[] = []
+	const parts: Array<ReadingDocument> = []
 	for (let number = pageNumber; number <= pdf.numPages; number++) {
 		if (!alive || !session.isCurrent(revision)) return undefined
 		const state = await pageThrough(number)
 		await ensureContent(state)
 		if (!alive || !session.isCurrent(revision)) return undefined
 		const source = pageDocument(state)
-		const start = number === pageNumber ? offset : 0
-		const end = readingPartEnd(source.text, start)
-		parts.push(readingPageSlice(state, start, end))
+		const from = number === pageNumber ? offset : 0
+		const end = readingPartEnd(source.text, from)
+		parts.push(readingPageSlice(state, from, end))
 		const next = normalizeDocument(concatDocuments(parts), true)
-		extensionPoint =
-			end < source.text.length
-				? { page: number, offset: end }
-				: number < pdf.numPages
-					? { page: number + 1, offset: 0 }
-					: undefined
+		if (end < source.text.length) extensionPoint = { page: number, offset: end }
+		else if (number < pdf.numPages) extensionPoint = { page: number + 1, offset: 0 }
+		else extensionPoint = undefined
 		// Keep a word split across a page boundary in one normalization pass.
 		if (end === source.text.length && number < pdf.numPages && /[-\u2010\u2011\u00ad]\s*$/u.test(next.text)) continue
 		if (next.text.trim()) return { ...next, more: !!extensionPoint }
@@ -887,7 +895,9 @@ async function load() {
 			response.headers.get("content-type")?.includes("text/html") &&
 			!new TextDecoder().decode(candidate.subarray(0, 1024)).includes("%PDF-")
 		) {
-			await new Promise((resolve) => setTimeout(resolve, 700))
+			await new Promise((resolve) => {
+				setTimeout(resolve, 700)
+			})
 			continue
 		}
 		bytes = candidate
@@ -914,9 +924,11 @@ async function load() {
 			try {
 				// Recover the module error swallowed by PDF.js. Only packaged-code
 				// metadata is logged, never a PDF URL or selected text.
+				/* eslint-disable import/no-absolute-path -- Packaged runtime asset */
 				// @ts-expect-error Packaged by prepare-runtime.ts, outside the module graph.
 				await import(/* @vite-ignore */ "/pdf-runtime/pdf.worker.mjs")
-			} catch (moduleError: unknown) {
+				/* eslint-enable import/no-absolute-path */
+			} catch (moduleError) {
 				if (moduleError instanceof Error) {
 					reason = moduleError.message
 					if ("lineNumber" in moduleError && typeof moduleError.lineNumber === "number") line = moduleError.lineNumber
@@ -944,7 +956,7 @@ async function load() {
 	}
 }
 
-void load().catch((error) => {
+void load().catch((error: unknown) => {
 	documentReady.reject(error)
 	fail(error)
 })

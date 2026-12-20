@@ -5,9 +5,28 @@ import { join } from "node:path"
 
 import { MINIMUM_RELEASE_AGE_MS, releaseIsOldEnough, scanner } from "../scripts/dependency-age-scanner.ts"
 
+const pkg = (name: string): Bun.Security.Package => ({
+	name,
+	version: "1.0.0",
+	requestedRange: "1.0.0",
+	tarball: `https://registry.npmjs.org/${name}/-/${name}-1.0.0.tgz`,
+})
+
+const fetchMetadata = async (input: URL | RequestInfo) => {
+	const raw = input instanceof Request ? input.url : String(input)
+	const name = new URL(raw).pathname.slice(1)
+	if (name === "unavailable") throw new Error("Registry unavailable")
+	if (name === "http-error") return new Response(null, { status: 503 })
+	return Response.json({
+		time: {
+			"1.0.0": name === "missing" ? undefined : new Date(Date.now() - (name === "old" ? 172_800_000 : 0)).toISOString(),
+		},
+	})
+}
+
 test("Bun invokes the local scanner on frozen installs and stops before installing a young locked package", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "read-aloud-cooldown-"))
-	async function install(...args: string[]) {
+	async function install(...args: Array<string>) {
 		const child = Bun.spawn([process.execPath, "install", ...args], {
 			cwd: directory,
 			stdout: "pipe",
@@ -58,23 +77,6 @@ test("publication age includes the 24-hour boundary and rejects unknown or futur
 })
 
 test("install scanner blocks young locked versions, unverifiable sources, and registry failures", async () => {
-	const pkg = (name: string): Bun.Security.Package => ({
-		name,
-		version: "1.0.0",
-		requestedRange: "1.0.0",
-		tarball: `https://registry.npmjs.org/${name}/-/${name}-1.0.0.tgz`,
-	})
-	const fetchMetadata = async (input: URL | RequestInfo) => {
-		const name = new URL(String(input)).pathname.slice(1)
-		if (name === "unavailable") throw new Error("Registry unavailable")
-		if (name === "http-error") return new Response(null, { status: 503 })
-		return Response.json({
-			time: {
-				"1.0.0":
-					name === "missing" ? undefined : new Date(Date.now() - (name === "old" ? 172_800_000 : 0)).toISOString(),
-			},
-		})
-	}
 	const metadata = spyOn(globalThis, "fetch").mockImplementation(
 		Object.assign(fetchMetadata, { preconnect: fetch.preconnect }),
 	)
@@ -86,7 +88,7 @@ test("install scanner blocks young locked versions, unverifiable sources, and re
 				{ ...pkg("git"), version: "github:owner/repo#commit" },
 			],
 		})
-		expect(result.map((entry) => entry.package).sort()).toEqual([
+		expect(result.map((entry) => entry.package).toSorted()).toEqual([
 			"git",
 			"http-error",
 			"missing",

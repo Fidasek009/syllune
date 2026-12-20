@@ -9,7 +9,7 @@ function isTabId(value: unknown): value is number {
 /** Session storage is untrusted; consume only valid tab mappings. */
 export function parsePdfReaders(value: unknown): PdfReaders {
 	const readers: PdfReaders = {}
-	if (!value || typeof value !== "object" || Array.isArray(value)) return readers
+	if (value === null || typeof value !== "object" || Array.isArray(value)) return readers
 	for (const [reader, source] of Object.entries(value)) {
 		if (/^(?:0|[1-9]\d*)$/u.test(reader) && isTabId(Number(reader)) && isTabId(source)) readers[reader] = source
 	}

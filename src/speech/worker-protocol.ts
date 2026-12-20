@@ -24,7 +24,7 @@ export type WorkerSuccess =
 			type: "synthesize"
 			pcm: Float32Array<ArrayBuffer>
 			sampleRate: number
-			words: WordTiming[]
+			words: Array<WordTiming>
 	  }
 
 export type WorkerResponse =
@@ -32,7 +32,7 @@ export type WorkerResponse =
 
 /** Validate data received across the worker boundary, including the stored model config. */
 export function isWorkerRequest(value: unknown): value is WorkerRequest {
-	if (!value || typeof value !== "object" || !("type" in value)) return false
+	if (value === null || typeof value !== "object" || !("type" in value)) return false
 	if (value.type === "synthesize") return speechRequest(value) && value.type === "synthesize"
 	if (
 		value.type !== "load" ||
@@ -56,7 +56,13 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
 }
 
 export function isWorkerResponse(value: unknown): value is WorkerResponse {
-	if (!value || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id) || !("ok" in value))
+	if (
+		value === null ||
+		typeof value !== "object" ||
+		!("id" in value) ||
+		!Number.isSafeInteger(value.id) ||
+		!("ok" in value)
+	)
 		return false
 	if (value.ok === false)
 		return (
@@ -80,7 +86,7 @@ export function isWorkerResponse(value: unknown): value is WorkerResponse {
 		Array.isArray(value.words) &&
 		value.words.every(
 			(word: unknown) =>
-				!!word &&
+				word !== null &&
 				typeof word === "object" &&
 				"start" in word &&
 				typeof word.start === "number" &&

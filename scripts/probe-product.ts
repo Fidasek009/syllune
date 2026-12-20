@@ -1,7 +1,8 @@
 import type { browser } from "wxt/browser"
 
-import { readingChunks, sentenceTarget } from "../src/reading/chunks.ts"
-import { voices } from "../src/speech/catalog.ts"
+import { readingChunks, sentenceTarget } from "@/reading/chunks.ts"
+import { voices } from "@/speech/catalog.ts"
+
 import {
 	checkLiveSpeed,
 	checkSpeedFocus,
@@ -89,7 +90,7 @@ const remote = async (session: string, expression: string, userGesture = false, 
 		returnByValue: true,
 		awaitPromise: true,
 		userGesture,
-		...(contextId ? { contextId } : {}),
+		...(contextId ? { contextId } : undefined),
 	})
 	if (result.exceptionDetails)
 		throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
@@ -118,7 +119,7 @@ type HighlightRange = { start: number; end: number }
 function observeHighlightCommands() {
 	const probe = globalThis as unknown as {
 		chrome: typeof browser
-		probeHighlights: HighlightRange[]
+		probeHighlights: Array<HighlightRange>
 	}
 	probe.probeHighlights = []
 	const send = probe.chrome.tabs.sendMessage.bind(probe.chrome.tabs)
@@ -142,7 +143,7 @@ function observeHighlightCommands() {
 function pauseOnFirstHighlight() {
 	const probe = globalThis as unknown as {
 		chrome: typeof browser
-		probeWords: HighlightRange[]
+		probeWords: Array<HighlightRange>
 		freezeOnHighlight: boolean
 	}
 	probe.probeWords = []
@@ -173,7 +174,7 @@ function pauseOnFirstHighlight() {
 
 function advanceWithHighlightProbe() {
 	const probe = globalThis as unknown as {
-		probeWords: HighlightRange[]
+		probeWords: Array<HighlightRange>
 		freezeOnHighlight: boolean
 	}
 	probe.probeWords.length = 0
@@ -202,7 +203,7 @@ try {
 	const tab: any = await view.evaluate(`chrome.tabs.create({url:${JSON.stringify(server.url.href)}, active:true})`)
 	const targets = await view.cdp<any>("Target.getTargets")
 	const target = targets.targetInfos.find(
-		(target: any) => target.type === "page" && target.url.startsWith(server.url.href),
+		(candidate: any) => candidate.type === "page" && candidate.url.startsWith(server.url.href),
 	)
 	assert(target, "Fixture tab missing")
 	const { sessionId } = await view.cdp<any>("Target.attachToTarget", { targetId: target.targetId, flatten: false })
@@ -210,7 +211,7 @@ try {
 	await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('#selection')"), Boolean)
 	await view.evaluate(`chrome.scripting.executeScript({target:{tabId:${tab.id}},files:['content-scripts/reader.js']})`)
 	await evaluate("window.getSelection().selectAllChildren(document.querySelector('#selection'))")
-	const contexts: { id: number; origin: string; auxData?: { isDefault?: boolean } }[] = []
+	const contexts: Array<{ id: number; origin: string; auxData?: { isDefault?: boolean } }> = []
 	view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
 		const m = JSON.parse(event.data.message)
 		if (event.data.sessionId === sessionId && m.method === "Runtime.executionContextCreated")
@@ -223,8 +224,10 @@ try {
 	assert(started?.ok, started?.error ?? "Reader did not start")
 	const playerTarget = await waitFor<{ targetId: string } | undefined>(
 		async () => {
-			const targets = await view.cdp<any>("Target.getTargets")
-			return targets.targetInfos.find((target: any) => target.url.startsWith(`chrome-extension://${id}/player.html`))
+			const candidateTargets = await view.cdp<any>("Target.getTargets")
+			return candidateTargets.targetInfos.find((candidate: any) =>
+				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
+			)
 		},
 		Boolean,
 		15,
@@ -343,7 +346,7 @@ try {
 		() => evaluate(readHighlightedText),
 		(value) => typeof value === "string" && value.length > 0,
 		10,
-	).catch(async (error) => {
+	).catch(async (error: unknown) => {
 		console.log(
 			"Highlight diagnostics:",
 			await player(
@@ -351,10 +354,12 @@ try {
 			),
 			contexts,
 		)
-		for (const context of contexts.filter((context) => !context.auxData?.isDefault)) {
+		for (const context of contexts.filter((candidate) => !candidate.auxData?.isDefault)) {
 			try {
 				console.log("Isolated world highlights:", await evaluate("Array.from(CSS.highlights.keys())", context.id))
-			} catch {}
+			} catch {
+				// Isolated worlds may be unavailable in some contexts.
+			}
 		}
 		const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
 		await Bun.write(`${root}/.cache/product-probe/reading.png`, Uint8Array.fromBase64(shot.data))
@@ -373,7 +378,7 @@ try {
 	await view.evaluate(
 		"chrome.storage.local.set({voiceChange:{id:'en_US-ljspeech-medium',deleted:true,revision:crypto.randomUUID()}})",
 	)
-	await new Promise((resolve) => setTimeout(resolve, 500))
+	await Bun.sleep(500)
 	assert(
 		await player(
 			"document.querySelector('#voice').dataset.value==='en_US-ljspeech-medium' && document.querySelector('#status').textContent==='Reading'",
@@ -482,7 +487,7 @@ try {
 	const paddingBefore = await evaluate("document.documentElement.style.paddingTop")
 	const hostCountBefore = await evaluate("document.querySelectorAll('[data-read-aloud]').length")
 	await evaluate("history.replaceState(null, '', '#section')")
-	await new Promise((resolve) => setTimeout(resolve, 400))
+	await Bun.sleep(400)
 	assert(
 		(await evaluate("document.querySelectorAll('[data-read-aloud]').length")) === 1,
 		"A hash change closed the reader",
@@ -508,7 +513,7 @@ try {
 		await player("document.querySelector('#play').click()")
 		await waitFor(
 			() => player("document.querySelector('#status').textContent"),
-			(status) => status === "Paused",
+			(playerStatus) => playerStatus === "Paused",
 		)
 	}
 	const recovery: RecoveryDriver = {
@@ -554,13 +559,15 @@ try {
 	await player("document.querySelector('#play').click()")
 	await view.cdp("ServiceWorker.enable")
 	const worker = (await view.cdp<any>("Target.getTargets")).targetInfos.find(
-		(target: any) => target.type === "service_worker" && target.url.startsWith(`chrome-extension://${id}/`),
+		(candidate: any) => candidate.type === "service_worker" && candidate.url.startsWith(`chrome-extension://${id}/`),
 	)
 	assert(worker, "Extension service worker was not found before the restart check")
 	await view.cdp("ServiceWorker.stopAllWorkers")
 	await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.some((target: any) => target.targetId === worker.targetId),
+			(await view.cdp<any>("Target.getTargets")).targetInfos.some(
+				(candidate: any) => candidate.targetId === worker.targetId,
+			),
 		(exists) => !exists,
 	)
 	await player("document.querySelector('#next').click()")
@@ -643,8 +650,8 @@ try {
 	await view.evaluate(`chrome.tabs.remove(${tab.id})`)
 	await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.some((target: any) =>
-				target.url.startsWith(`chrome-extension://${id}/player.html`),
+			(await view.cdp<any>("Target.getTargets")).targetInfos.some((candidate: any) =>
+				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
 			),
 		(exists) => !exists,
 	)
@@ -655,7 +662,7 @@ try {
 	const mdTarget = await waitFor<any>(
 		async () =>
 			(await view.cdp<any>("Target.getTargets")).targetInfos.find(
-				(target: any) => target.url === "https://filipkrasa.salonek.org/projects/md-dash/",
+				(candidate: any) => candidate.url === "https://filipkrasa.salonek.org/projects/md-dash/",
 			),
 		Boolean,
 	)
@@ -682,8 +689,8 @@ try {
 	console.log("MD Dash article capture and reader creation:", mdCaptureMs.toFixed(1), "ms")
 	const mdPlayer = await waitFor<any>(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.find((target: any) =>
-				target.url.startsWith(`chrome-extension://${id}/player.html`),
+			(await view.cdp<any>("Target.getTargets")).targetInfos.find((candidate: any) =>
+				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
 			),
 		Boolean,
 	)
@@ -800,5 +807,5 @@ try {
 	)
 } finally {
 	await closeChromeProbe(view)
-	server.stop(true)
+	await server.stop(true)
 }

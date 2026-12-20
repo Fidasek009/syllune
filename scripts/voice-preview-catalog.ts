@@ -1,8 +1,8 @@
-import inventory from "../docs/evidence/catalog-license-inventory-2026-11-05.json"
-import { catalogVoices as voices, type Voice } from "../src/speech/catalog.ts"
-import texts from "../voice-previews/texts.json"
+import { catalogVoices as voices, type Voice } from "@/speech/catalog.ts"
+import inventory from "@@/docs/evidence/catalog-license-inventory-2026-11-05.json"
+import texts from "@@/voice-previews/texts.json"
 
-export interface PreviewRecord {
+export type PreviewRecord = {
 	text: string
 	modelUrl: string
 	modelSha256: string
@@ -28,7 +28,7 @@ export function previewText(voice: Voice): string {
 }
 
 /** Every model uses speaker zero, matching the model-card Listen button. */
-export function selectPreviewVoices(ids: string[]): readonly Voice[] {
+export function selectPreviewVoices(ids: Array<string>): ReadonlyArray<Voice> {
 	if (ids.length === 1 && ids[0] === "--all") return voices
 	if (!ids.length || ids.some((id) => id.startsWith("--")))
 		throw new Error("Select --all or explicit catalog model IDs; use --plan for coverage without downloads")
@@ -41,7 +41,7 @@ export function selectPreviewVoices(ids: string[]): readonly Voice[] {
 
 /** Model-card statements are evidence, never an inferred recording license. */
 export function previewLicenseEvidence(voice: Voice) {
-	const entry = inventory.entries.find((entry) => entry.id === voice.id && entry.modelSha256 === voice.sha256)
+	const entry = inventory.entries.find((item) => item.id === voice.id && item.modelSha256 === voice.sha256)
 	return {
 		cardUrl: entry?.cardUrl ?? voice.termsUrl,
 		cardSha256: entry?.cardSha256 ?? null,
@@ -60,8 +60,7 @@ export async function currentPreview(
 	rendererSha256?: string,
 ): Promise<boolean> {
 	if (
-		!record ||
-		record.text !== previewText(voice) ||
+		record?.text !== previewText(voice) ||
 		record.modelSha256 !== voice.sha256 ||
 		record.configSha256 !== voice.configHash ||
 		record.speaker !== 0 ||

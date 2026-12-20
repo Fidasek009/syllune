@@ -2,7 +2,8 @@ import type { PDFPageProxy } from "pdfjs-dist"
 
 import { expect, test } from "bun:test"
 
-import { type ReadingDocument, type TextRun } from "../src/reading/document.ts"
+import type { ReadingDocument, TextRun } from "../src/reading/document.ts"
+
 import { normalizeDocument } from "../src/reading/normalize.ts"
 import { pdfMarginLines, pdfReadingDocument } from "../src/reading/pdf-decorations.ts"
 import { sliceDocument } from "../src/reading/selection.ts"
@@ -14,14 +15,14 @@ const viewport = {
 	convertToViewportPoint: (x: number, y: number) => [x - 20, 830 - y],
 }
 
-function page(lines: { text: string; y: number; end?: boolean; height?: number; x?: number }[]) {
+function page(lines: Array<{ text: string; y: number; end?: boolean; height?: number; x?: number }>) {
 	const content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>> = {
 		items: [],
 		styles: {},
 		lang: null,
 	}
 	const document: ReadingDocument = { text: "", runs: [] }
-	const runs: ((TextRun & { node: Text }) | undefined)[] = []
+	const runs: Array<(TextRun & { node: Text }) | undefined> = []
 	for (const { text, y, end = true, height = 10, x = 50 } of lines) {
 		content.items.push({
 			str: text,
@@ -159,7 +160,7 @@ test("Roman folios need a matching page sequence, with or without a separated ru
 			{ text: ["xx", "xxi", "xxii"][index]!, y: 775 },
 		]),
 	)
-	expect(pdfReadingDocument(pages).text.replace(/\s+/gu, " ").trim()).toBe("Body prose. Body prose. Body prose.")
+	expect(pdfReadingDocument(pages).text.replaceAll(/\s+/gu, " ").trim()).toBe("Body prose. Body prose. Body prose.")
 	expect(pdfReadingDocument(pages.slice(0, 2)).text).toContain("viii")
 })
 
@@ -219,14 +220,16 @@ test("preceding pages supply the only repetition evidence for alternating header
 })
 
 test("cached nonadjacent pages retain their real folio offsets when supplying context", () => {
-	const pages = [33, 35, 37].map((number) => ({
-		...page([
-			{ text: String(number - 31), x: 430, y: 52, end: false },
-			{ text: `Running title ${number}`, x: 80, y: 52 },
-			{ text: `Body ${number}.`, y: 100 },
-		]),
-		number,
-	}))
+	const pages = [33, 35, 37].map((number) =>
+		Object.assign(
+			page([
+				{ text: String(number - 31), x: 430, y: 52, end: false },
+				{ text: `Running title ${number}`, x: 80, y: 52 },
+				{ text: `Body ${number}.`, y: 100 },
+			]),
+			{ number },
+		),
+	)
 	expect(pdfReadingDocument(pages, 0, 0, 1).text.trim()).toBe("Body 33.")
 })
 

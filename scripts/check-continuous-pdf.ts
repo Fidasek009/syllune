@@ -1,7 +1,6 @@
+import type {} from "@/reading/bridge.ts"
+import type { ReaderResponse } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
-
-import type {} from "../src/reading/bridge.ts"
-import type { ReaderResponse } from "../src/reading/host.ts"
 
 /** Serialized into the extension reader, with later PDF worker requests held by the test gate. */
 export async function checkContinuousPdf() {
@@ -23,7 +22,10 @@ export async function checkContinuousPdf() {
 		info: { menuItemId: "read-page", pageUrl: location.href },
 	})
 	const deadline = performance.now() + 2000
-	while (!gate.held && performance.now() < deadline) await new Promise<void>((resolve) => setTimeout(resolve, 25))
+	while (!gate.held && performance.now() < deadline)
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	if (!gate.held) throw new Error("Later PDF pages were not held")
 	function text(response: ReaderResponse) {
 		if (!("text" in response) || typeof response.text !== "string") throw new Error("PDF text response unavailable")
@@ -80,7 +82,7 @@ export async function checkContinuousPdf() {
 	if (fresh.text !== "here.\n\n") throw new Error("A newer selection did not supersede pending extraction")
 	gate.release()
 	if (!("error" in (await pending))) throw new Error("Stale PDF extraction appended to the new scope")
-	let full = fresh.text
+	let full: string = fresh.text
 	let more = fresh.more
 	while (more) {
 		const next = await host({ session: replacement, command: "extend", offset: full.length })

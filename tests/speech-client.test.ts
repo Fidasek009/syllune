@@ -5,16 +5,18 @@ import type { SpeechRequest, SpeechResponse } from "../src/speech/protocol.ts"
 
 import { SpeechService } from "../src/speech/service.ts"
 
+const inactive = () => {}
+
 async function fixture(browser: "chrome" | "firefox") {
-	const inputs: string[] = []
-	const loads: string[] = []
+	const inputs: Array<string> = []
+	const loads: Array<string> = []
 	const service = new SpeechService(
 		{
 			diagnostics: {},
 			load: async (voice) => void loads.push(voice),
 			synthesize: async (text) => {
 				inputs.push(text)
-				return { pcm: Float32Array.of(0.25), sampleRate: 22050, words: [] }
+				return { pcm: Float32Array.of(0.25), sampleRate: 22_050, words: [] }
 			},
 			cancelQueued() {},
 			clearClips() {},
@@ -22,13 +24,13 @@ async function fixture(browser: "chrome" | "firefox") {
 		},
 		"structured",
 	)
-	const ports: { disconnect(): void }[] = []
+	const ports: Array<{ disconnect(): void }> = []
 	let preparations = 0
 	let beforePrepare: (() => void | Promise<void>) | undefined
 	function connect() {
 		const client = String(ports.length)
-		let receive: (response: SpeechResponse) => void = () => {}
-		let disconnect: () => void = () => {}
+		let receive: (response: SpeechResponse) => void = inactive
+		let disconnect: () => void = inactive
 		let closed = false
 		const port = {
 			onMessage: {
@@ -86,9 +88,9 @@ async function fixture(browser: "chrome" | "firefox") {
 		],
 	})
 	if (!build.success) throw new AggregateError(build.logs)
-	const module: { SpeechClient: typeof SpeechClient } = await import(
+	const module = (await import(
 		`data:text/javascript;base64,${Buffer.from(await build.outputs[0]!.text()).toString("base64")}`
-	)
+	)) as { SpeechClient: typeof SpeechClient }
 	Reflect.deleteProperty(globalThis, key)
 	const speech = new module.SpeechClient()
 	return {

@@ -2,12 +2,12 @@ import type { browser } from "wxt/browser"
 
 import { pageScript } from "./page-script.ts"
 
-interface AudioObservation {
+type AudioObservation = {
 	sources: number
 	stops: number
-	starts: { requestedAt: number }[]
+	starts: Array<{ requestedAt: number }>
 	lastStop: number
-	elements: HTMLMediaElement[]
+	elements: Array<HTMLMediaElement>
 	mediaActions: Map<MediaSessionAction, MediaSessionActionHandler | null>
 }
 
@@ -36,7 +36,7 @@ function installAudioObservation() {
 		audio.mediaActions.set(action, handler)
 	}
 	window.addEventListener("error", (event) => {
-		document.documentElement.dataset.probeError = String(event.message)
+		document.documentElement.dataset.probeError = event.message
 	})
 	window.addEventListener("unhandledrejection", (event) => {
 		document.documentElement.dataset.probeRejection = String(event.reason)
@@ -86,7 +86,10 @@ async function verifyVolume() {
 	const probeWindow = window as ProbeWindow
 	const settle = async (predicate: () => boolean) => {
 		const deadline = performance.now() + 1500
-		while (!predicate() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25))
+		while (!predicate() && performance.now() < deadline)
+			await new Promise((resolve) => {
+				setTimeout(resolve, 25)
+			})
 	}
 	const recordedAt = (stored: unknown) => {
 		if (stored && typeof stored === "object" && "lastSpeechPerformance" in stored) {
@@ -115,7 +118,7 @@ async function verifyVolume() {
 		throw new Error("Media play did not resume existing audio idempotently")
 	for (const action of ["previoustrack", "nexttrack", "stop"] as const)
 		if (!audio.mediaActions.get(action)) throw new Error(`Missing media action: ${action}`)
-	const currentVolume = () => audio.elements.find((element) => !element.paused)?.volume ?? NaN
+	const currentVolume = () => audio.elements.find((element) => !element.paused)?.volume ?? Number.NaN
 	if (!Number.isFinite(currentVolume())) throw new Error("Playback has no active output element")
 	const bar = document.querySelector<HTMLElement>("#bar")
 	const volume = document.querySelector<HTMLInputElement>("#volume")
@@ -127,7 +130,9 @@ async function verifyVolume() {
 	const barHeight = bar.getBoundingClientRect().height
 	const previous = recordedAt(await extension.storage.local.get("lastSpeechPerformance"))
 	sound.click()
-	await new Promise((resolve) => setTimeout(resolve, 150))
+	await new Promise((resolve) => {
+		setTimeout(resolve, 150)
+	})
 	if (!panel.matches(":popover-open") || document.activeElement !== volume)
 		throw new Error("Volume did not open and focus its native slider")
 	const rect = panel.getBoundingClientRect()
@@ -187,7 +192,9 @@ async function verifySpeedPanel(verifyLiveAdjustment = false) {
 	while (performance.now() < deadline) {
 		const rect = panel.getBoundingClientRect()
 		if (panel.matches(":popover-open") && rect.bottom <= innerHeight && rect.top >= barHeight + 7) break
-		await new Promise((resolve) => setTimeout(resolve, 25))
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	}
 	if (!panel.matches(":popover-open") || document.activeElement?.id !== "speed" || volumePanel.matches(":popover-open"))
 		throw new Error("Speed panel did not replace volume and focus its slider")
@@ -199,7 +206,9 @@ async function verifySpeedPanel(verifyLiveAdjustment = false) {
 		// Committing the current rate must keep the live control usable and focused.
 		speed.dispatchEvent(new Event("input"))
 		speed.dispatchEvent(new Event("change"))
-		await new Promise((resolve) => setTimeout(resolve, 150))
+		await new Promise((resolve) => {
+			setTimeout(resolve, 150)
+		})
 		if (!panel.matches(":popover-open") || document.activeElement !== speed || speed.disabled || rate.disabled)
 			throw new Error("Speed adjustment dismissed or disabled the live slider")
 	}
@@ -235,7 +244,9 @@ async function verifyLiveSpeed() {
 	slider.dispatchEvent(new Event("input"))
 	if (audio.playbackRate !== 1.1 || !audio.preservesPitch) throw new Error("Live speed must preserve pitch")
 	slider.dispatchEvent(new Event("change"))
-	await new Promise((resolve) => setTimeout(resolve, 150))
+	await new Promise((resolve) => {
+		setTimeout(resolve, 150)
+	})
 	if (audio.paused || audio.currentTime <= time || observation.starts.length !== starts || observation.stops !== stops)
 		throw new Error("Speed change interrupted playback")
 	return { playbackRate: audio.playbackRate, preservesPitch: audio.preservesPitch }

@@ -1,15 +1,22 @@
 import { expect, test } from "bun:test"
+import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 
 import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "../scripts/runtime-adapters"
 
-const ort = await Bun.file("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs").text()
+const ort = await Bun.file(
+	join(import.meta.dirname, "..", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs"),
+).text()
+
+function Constructor(this: { value: number }, a: number, b: number) {
+	this.value = a + b
+}
 const original = ort.slice(ort.indexOf("function Pb(a,b,c){"), ort.indexOf("function Rb(a,b)"))
 const adapted = adaptOrtBindings(ort)
 const replacement = adapted.slice(adapted.indexOf("function Pb("), adapted.indexOf("function Rb(a,b)"))
 
 function invoke(source: string, kind: number, voidReturn: boolean, throws: boolean) {
-	const events: unknown[] = []
+	const events: Array<unknown> = []
 	const receiver = {
 		factor: 3,
 		method(this: { factor: number }, a: number, b: number) {
@@ -17,9 +24,6 @@ function invoke(source: string, kind: number, voidReturn: boolean, throws: boole
 			if (throws) throw new Error("binding failure")
 			return (this?.factor ?? 1) * (a + b)
 		},
-	}
-	function Constructor(this: { value: number }, a: number, b: number) {
-		this.value = a + b
 	}
 	const context = {
 		Xg: () => [
@@ -32,16 +36,23 @@ function invoke(source: string, kind: number, voidReturn: boolean, throws: boole
 				},
 			})),
 		],
-		R: () => (kind === 1 ? receiver : kind === 2 ? Constructor : receiver.method),
+		R: () => {
+			if (kind === 1) return receiver
+			if (kind === 2) return Constructor
+			return receiver.method
+		},
 		$g: () => "method",
 		Yg: (convert: (v: unknown) => unknown, ref: number, value: unknown) => {
 			events.push(["return", ref])
 			return convert(value)
 		},
-		Wg: (fn: (...args: number[]) => unknown) => fn,
+		Wg: (fn: (...args: Array<number>) => unknown) => fn,
 	}
 	try {
-		const fn = runInNewContext(`${source}; Pb(3,0,${kind})`, context)
+		const fn = runInNewContext(`${source}; Pb(3,0,${kind})`, context) as {
+			(...args: Array<number>): unknown
+			name: string
+		}
 		return { value: JSON.stringify(fn(1, 2, 3, 16)), events, name: fn.name }
 	} catch (error) {
 		return { error: (error as Error).message, events }
@@ -59,13 +70,19 @@ test("runtime adaptations fail closed on changed upstream and remove variable im
 	expect(adapted).not.toContain("new Function")
 	expect(() => adaptOrtBindings("changed upstream")).toThrow()
 	for (const backend of ["wasm", "webgpu"] as const) {
-		const source = await Bun.file(`public/runtime/${backend === "wasm" ? "cpu" : "gpu"}/speech.js`).text()
+		const source = await Bun.file(
+			join(import.meta.dirname, "..", `public/runtime/${backend === "wasm" ? "cpu" : "gpu"}/speech.js`),
+		).text()
 		expect(source).not.toContain("await import(e)")
 		expect(() => adaptOrtImports("changed upstream", backend)).toThrow()
 	}
-	const worker = adaptPdfWorker(await Bun.file("node_modules/pdfjs-dist/build/pdf.worker.mjs").text())
+	const worker = adaptPdfWorker(
+		await Bun.file(join(import.meta.dirname, "..", "node_modules/pdfjs-dist/build/pdf.worker.mjs")).text(),
+	)
 	expect(worker).toContain('await import("./wasm/jbig2_nowasm_fallback.js")')
 	expect(worker).not.toContain("${this._noWasmFilename}")
-	const pdf = adaptPdfMain(await Bun.file("node_modules/pdfjs-dist/build/pdf.mjs").text())
+	const pdf = adaptPdfMain(
+		await Bun.file(join(import.meta.dirname, "..", "node_modules/pdfjs-dist/build/pdf.mjs")).text(),
+	)
 	expect(pdf).not.toContain("/*@vite-ignore*/\n      this.workerSrc")
 })

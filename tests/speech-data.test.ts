@@ -5,7 +5,7 @@ import { speechDataFetch } from "../src/speech/data-fetch"
 
 test("English and Czech phonemization work when only the renamed inventory is served", async () => {
 	const upstream = new URL("../node_modules/@spelling-creator/spellophone/", import.meta.url)
-	const requests: string[] = []
+	const requests: Array<string> = []
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,

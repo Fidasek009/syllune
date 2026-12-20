@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 
 import { bindMediaSession } from "../src/playback/media-session.ts"
 
+const noop = () => {}
+
 test("media controls route sentence navigation and release handlers on close", () => {
 	const handlers = new Map<MediaSessionAction, MediaSessionActionHandler | null>()
 	const session = {
@@ -10,7 +12,7 @@ test("media controls route sentence navigation and release handlers on close", (
 			handlers.set(action, handler)
 		},
 	} as MediaSession
-	const calls: string[] = []
+	const calls: Array<string> = []
 	const controls = bindMediaSession(session, {
 		play: () => calls.push("play"),
 		pause: () => calls.push("pause"),
@@ -30,14 +32,13 @@ test("media controls route sentence navigation and release handlers on close", (
 })
 
 test("unsupported actions do not prevent registering other media controls", () => {
-	const registered: string[] = []
+	const registered: Array<string> = []
 	const session = {
 		setActionHandler(action: MediaSessionAction) {
 			if (action === "stop") throw new DOMException("Unsupported action", "NotSupportedError")
 			registered.push(action)
 		},
 	} as unknown as MediaSession
-	const noop = () => {}
 	const actions = { stop: noop, play: noop, pause: noop, previoustrack: noop, nexttrack: noop }
 	const controls = bindMediaSession(session, actions)
 	expect(registered).toEqual(["play", "pause", "previoustrack", "nexttrack"])

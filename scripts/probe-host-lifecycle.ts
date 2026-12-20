@@ -1,7 +1,8 @@
 import type { browser } from "wxt/browser"
 
-import { instrumentModel } from "../src/speech/instrument.ts"
-import { validateConfig, type VoiceConfig } from "../src/speech/voice-config.ts"
+import { instrumentModel } from "@/speech/instrument.ts"
+import { validateConfig, type VoiceConfig } from "@/speech/voice-config.ts"
+
 import { pageScript } from "./page-script.ts"
 import {
 	assert,
@@ -13,7 +14,7 @@ import {
 	waitFor,
 } from "./probe-helpers.ts"
 
-interface HostFixtureState {
+type HostFixtureState = {
 	port?: ReturnType<typeof browser.runtime.connect>
 	disconnected?: boolean
 }
@@ -73,7 +74,7 @@ async function installFixtureVoice(sourceHash: string, modelUrl: string, config:
 	await writeStoredVoice({ id: "en_US-ljspeech-medium", sourceHash, model, config })
 }
 
-interface FixtureSpeechResult {
+type FixtureSpeechResult = {
 	ok: boolean
 	samples: number
 	words: number
@@ -81,11 +82,11 @@ interface FixtureSpeechResult {
 }
 
 async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
-	interface Reply {
+	type Reply = {
 		id: number
 		ok: boolean
 		code?: string
-		clip?: { pcm: string; words: unknown[] }
+		clip?: { pcm: string; words: Array<unknown> }
 		diagnostics?: { backend?: string }
 	}
 	const port = (window as HostFixtureWindow).__hostFixture?.port
@@ -114,7 +115,7 @@ async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
 }
 
 function installOffscreenPolicyProbe() {
-	interface Reply {
+	type Reply = {
 		ok: boolean
 	}
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
@@ -197,7 +198,7 @@ const view = await createChromeProbe(extension, ["--enable-unsafe-extension-debu
 const extensionId = chromeExtensionId(extension)
 const hostUrl = `chrome-extension://${extensionId}/inference.html`
 async function hostTarget() {
-	const targets = await view.cdp<{ targetInfos: { targetId: string; url: string }[] }>("Target.getTargets")
+	const targets = await view.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets")
 	return targets.targetInfos.find((target) => target.url === hostUrl)
 }
 const waitClosed = () => waitFor(hostTarget, (target) => !target, retentionMs / 1000 + 15)
@@ -285,5 +286,5 @@ try {
 	)
 } finally {
 	await closeChromeProbe(view)
-	fixtureServer?.stop(true)
+	await fixtureServer?.stop(true)
 }

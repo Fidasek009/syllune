@@ -13,7 +13,7 @@ import { speechFailure } from "../src/speech/errors.ts"
 
 const clip: SpeechClip = {
 	pcm: new Float32Array([0, 0.5]),
-	sampleRate: 22050,
+	sampleRate: 22_050,
 	words: [{ start: 0, end: 5, from: 0, to: 1 }],
 }
 function deferred<T>() {
@@ -60,13 +60,13 @@ function fixture(
 		extend?: (offset: number) => Promise<PlaybackText>
 	} = {},
 ) {
-	const speeds: number[] = [],
-		inputs: string[] = [],
-		audios: FakeAudio[] = [],
-		highlights: number[][] = [],
-		buffers: number[] = [],
-		audioTimes: number[] = [],
-		states: Readonly<PlaybackState>[] = []
+	const speeds: Array<number> = [],
+		inputs: Array<string> = [],
+		audios: Array<FakeAudio> = [],
+		highlights: Array<Array<number>> = [],
+		buffers: Array<number> = [],
+		audioTimes: Array<number> = [],
+		states: Array<Readonly<PlaybackState>> = []
 	let now = 0,
 		disposals = 0
 	const engine: PlaybackEngine = {
@@ -94,7 +94,7 @@ function fixture(
 			highlight: (start, end) => highlights.push([start, end]),
 			firstBuffer: (_, elapsed) => buffers.push(elapsed),
 			firstAudio: (_, elapsed) => audioTimes.push(elapsed),
-			...(options.extend ? { extend: options.extend } : {}),
+			...(options.extend && { extend: options.extend }),
 		},
 		() => now,
 	)
@@ -135,7 +135,7 @@ test("pause during preparation owns the first buffer; media play resumes once", 
 
 test("Play restores the voice alongside buffered audio before the next chunk boundary", async () => {
 	const ready = deferred<void>()
-	const loads: string[] = []
+	const loads: Array<string> = []
 	let restoring = false
 	const f = fixture({
 		load: async (voice) => {
@@ -227,7 +227,7 @@ for (const action of ["pause", "close"] as const) {
 
 test("a voice change while the model loads abandons the first load and plays the new voice", async () => {
 	const loads = new Map<string, ReturnType<typeof deferred<void>>>()
-	const voices: string[] = []
+	const voices: Array<string> = []
 	const f = fixture({
 		load: (voice) => {
 			voices.push(voice)
@@ -254,7 +254,7 @@ test("a voice change while the model loads abandons the first load and plays the
 })
 
 test("a voice change before the scope arrives is kept for the first selection", async () => {
-	const voices: string[] = []
+	const voices: Array<string> = []
 	const f = fixture({ load: async (voice) => void voices.push(voice) })
 	f.controller.prepare()
 	await f.controller.restart("voice-b", "cs", 1.5)
@@ -329,7 +329,7 @@ test("Play after the reading scope ends replays it when nothing follows", async 
 
 test("continuous reading starts before extraction finishes, appends in place, and replays the extended scope", async () => {
 	const extraction = deferred<PlaybackText>()
-	const offsets: number[] = []
+	const offsets: Array<number> = []
 	const f = fixture({
 		extend: (offset) => {
 			offsets.push(offset)

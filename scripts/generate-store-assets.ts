@@ -1,4 +1,5 @@
-import { productName, productTagline } from "../src/extension/brand"
+import { productName, productTagline } from "@/extension/brand"
+
 import { captureStoreReading } from "./capture-store-reading"
 import { pageScript } from "./page-script"
 import { chromeExtensionId, closeChromeProbe, createChromeProbe, projectRoot, waitFor } from "./probe-helpers"

@@ -22,8 +22,8 @@ function fixture(
 		respond?: (request: WorkerRequest, backend: "cpu" | "gpu") => Promise<WorkerResponse> | WorkerResponse
 	} = {},
 ) {
-	const commands: { request: WorkerRequest; backend: "cpu" | "gpu" }[] = []
-	const workers: { backend: string; terminated: boolean }[] = []
+	const commands: Array<{ request: WorkerRequest; backend: "cpu" | "gpu" }> = []
+	const workers: Array<{ backend: string; terminated: boolean }> = []
 	let reads = 0,
 		disabled = false
 	const runtime: SpeechEngineRuntime = {
@@ -56,7 +56,7 @@ function fixture(
 									ok: true,
 									type: "synthesize",
 									pcm: Float32Array.of(0.1),
-									sampleRate: 22050,
+									sampleRate: 22_050,
 									words: [],
 								})
 					void Promise.resolve(response).then((data) => {
@@ -93,7 +93,14 @@ test("completed cancelled inference is cached without delivering stale audio", a
 		respond: (request) => {
 			if (request.type !== "synthesize") return { id: request.id, ok: true, type: "load", timings: {} }
 			if (request.text === "first")
-				return { id: request.id, ok: true, type: "synthesize", pcm: Float32Array.of(0.1), sampleRate: 22050, words: [] }
+				return {
+					id: request.id,
+					ok: true,
+					type: "synthesize",
+					pcm: Float32Array.of(0.1),
+					sampleRate: 22_050,
+					words: [],
+				}
 			started.resolve(request)
 			return finished.promise
 		},
@@ -107,12 +114,12 @@ test("completed cancelled inference is cached without delivering stale audio", a
 		ok: true,
 		type: "synthesize",
 		pcm: Float32Array.of(0.2),
-		sampleRate: 22050,
+		sampleRate: 22_050,
 		words: [],
 	})
 	await expect(stale).rejects.toMatchObject({ name: "AbortError" })
 	expect([...(await f.engine.synthesize("hello", 1)).pcm]).toEqual([...Float32Array.of(0.2)])
-	expect(f.commands.filter(({ request }) => request.type === "synthesize")).toHaveLength(1)
+	expect(f.commands.filter(({ request: candidate }) => candidate.type === "synthesize")).toHaveLength(1)
 	f.engine.dispose()
 })
 
@@ -134,7 +141,7 @@ test("cancelled GPU failures do not start CPU fallback", async () => {
 					ok: true,
 					type: "synthesize",
 					pcm: Float32Array.of(0.1),
-					sampleRate: 22050,
+					sampleRate: 22_050,
 					words: [],
 				}
 			if (request.text === "first")
@@ -143,7 +150,7 @@ test("cancelled GPU failures do not start CPU fallback", async () => {
 					ok: true,
 					type: "synthesize",
 					pcm: Float32Array.of(0.1),
-					sampleRate: 22050,
+					sampleRate: 22_050,
 					words: [],
 				}
 			started.resolve(request)
@@ -155,7 +162,7 @@ test("cancelled GPU failures do not start CPU fallback", async () => {
 	const stale = f.engine.synthesize("hello", 1)
 	const request = await started.promise
 	f.engine.cancelQueued()
-	finished.resolve({ id: request.id, ok: false, error: "GPU failed", ...(model ? { model } : {}) })
+	finished.resolve({ id: request.id, ok: false, error: "GPU failed", ...(model && { model }) })
 	await expect(stale).rejects.toMatchObject({ name: "AbortError" })
 	expect(f.workers.map(({ backend }) => backend)).toEqual(["cpu", "gpu"])
 	expect(await f.runtime.gpuAvailable()).toBe(false)
@@ -173,13 +180,14 @@ test("GPU inference failure transfers the original model into CPU fallback and d
 		respond: (request, backend) => {
 			if (request.type === "load") {
 				if (backend === "gpu" && request.model instanceof ArrayBuffer) model = request.model
-				else expect(request.model).toBeInstanceOf(ArrayBuffer)
+				else if (!(request.model instanceof ArrayBuffer))
+					throw new Error("CPU fallback load must reuse the transferred model bytes")
 				return { id: request.id, ok: true, type: "load", timings: {} }
 			}
 			if (backend === "cpu" && request.text === "first") return deferred<WorkerResponse>().promise
 			return backend === "gpu" && request.text !== "first"
-				? { id: request.id, ok: false, error: "GPU failed", ...(model ? { model } : {}) }
-				: { id: request.id, ok: true, type: "synthesize", pcm: Float32Array.of(0.1), sampleRate: 22050, words: [] }
+				? { id: request.id, ok: false, error: "GPU failed", ...(model && { model }) }
+				: { id: request.id, ok: true, type: "synthesize", pcm: Float32Array.of(0.1), sampleRate: 22_050, words: [] }
 		},
 	})
 	await f.engine.load("en_US-ljspeech-medium")
@@ -239,7 +247,7 @@ test("changing reader ownership during a shared model load preserves the pending
 	expect(f.reads).toBe(1)
 	expect(f.workers).toHaveLength(1)
 	expect(f.engine.diagnostics.voice).toBe("en_US-ljspeech-medium")
-	await expect(f.engine.synthesize("New reader's text", 1)).resolves.toMatchObject({ sampleRate: 22050 })
+	await expect(f.engine.synthesize("New reader's text", 1)).resolves.toMatchObject({ sampleRate: 22_050 })
 	f.engine.dispose()
 })
 
@@ -247,7 +255,7 @@ for (const stage of ["load", "synthesize"] as const) {
 	test(`a stalled GPU ${stage} cannot delay the CPU first clip`, async () => {
 		const f = fixture({
 			gpu: true,
-			gpuStartupTimeoutMs: 5_000,
+			gpuStartupTimeoutMs: 5000,
 			respond(request, backend) {
 				if (backend === "gpu" && request.type === stage) return deferred<WorkerResponse>().promise
 				if (request.type === "load") return { id: request.id, ok: true, type: "load", timings: {} }
@@ -256,7 +264,7 @@ for (const stage of ["load", "synthesize"] as const) {
 					ok: true,
 					type: "synthesize",
 					pcm: Float32Array.of(0.1),
-					sampleRate: 22050,
+					sampleRate: 22_050,
 					words: [],
 				}
 			},
@@ -313,7 +321,7 @@ test("a Blob model can start GPU preparation after CPU preparation starts", asyn
 				ok: true,
 				type: "synthesize",
 				pcm: Float32Array.of(0.1),
-				sampleRate: 22050,
+				sampleRate: 22_050,
 				words: [],
 			}
 		},
@@ -354,7 +362,7 @@ test("a voice change closes both workers competing for stale speech", async () =
 				ok: true,
 				type: "synthesize",
 				pcm: Float32Array.of(0.2),
-				sampleRate: 22050,
+				sampleRate: 22_050,
 				words: [],
 			}
 		},
@@ -386,7 +394,7 @@ test("GPU synthesis after startup uses the normal request deadline", async () =>
 				ok: true,
 				type: "synthesize",
 				pcm: Float32Array.of(0.1),
-				sampleRate: 22050,
+				sampleRate: 22_050,
 				words: [],
 			}
 		},

@@ -1,8 +1,8 @@
 import type { browser } from "wxt/browser"
 
+import { getVoice } from "@/speech/catalog.ts"
 import { $ } from "bun"
 
-import { getVoice } from "../src/speech/catalog.ts"
 import { checkCleanCodePdf, type CleanCodePdfResult } from "./check-clean-code-pdf.ts"
 import { checkPdfIndexing, observePdfIndexing } from "./check-pdf-indexing.ts"
 import { checkPdfSelection } from "./check-pdf-selection.ts"
@@ -45,7 +45,10 @@ if (speechCheck) {
 		naming: "check-pdf-speech.js",
 		target: "browser",
 	})
-	if (!built.success) throw new Error(`Speech probe bundle failed: ${built.logs.join("\n")}`)
+	if (!built.success)
+		throw new Error(
+			`Speech probe bundle failed: ${built.logs.map((log) => (log instanceof Error ? log.message : "build log")).join("\n")}`,
+		)
 }
 const manifest = await Bun.file(`${extension}/manifest.json`).json()
 const pdfPath = `${root}/.cache/benchmarks/${bookBenchmark ? "clean-code" : "muni-thesis"}.pdf`
@@ -125,11 +128,11 @@ async function pdfSourceReady(id: number) {
 	return (await api.tabs.get(id)).status === "complete"
 }
 
-async function mapPdfSource(source: number) {
+async function mapPdfSource(sourceId: number) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const tab = await api.tabs.getCurrent()
 	if (tab?.id === undefined) throw new Error("The PDF fixture reader has no tab ID")
-	await api.storage.session.set({ pdfReaders: { [tab.id]: source } })
+	await api.storage.session.set({ pdfReaders: { [tab.id]: sourceId } })
 }
 
 async function probe() {
@@ -239,6 +242,16 @@ async function probe() {
 		if (speechCheck) console.log("Cross-page neural speech:", JSON.stringify(speech))
 		if (speechCheck) await view.evaluate(pageScript(provisionPdfVoice, server.url.href))
 		const articleChecksElapsedMs = performance.now() - started
+		let limits: string
+		if (bookBenchmark)
+			limits =
+				"Test-only origin grant; checks full reading-text digest, body highlighting, unchanged visible header, explicit header/cross-page selections, and filtered continuation. Does not cover native menu UI, permission-dialog activation, speech quality or target-device latency."
+		else if (speechCheck)
+			limits =
+				"Test-only host grant, cached MUNI PDF and pinned cached English model; actual CPU worker PCM and word timing validation across the acknowledgement/abstract page boundary. Does not validate physical audio quality, hardware GPU behavior, or target-device latency."
+		else
+			limits =
+				"Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered."
 		const record = {
 			recordedAt: new Date().toISOString(),
 			browser: await view.cdp("Browser.getVersion"),
@@ -257,11 +270,7 @@ async function probe() {
 			articleChecksElapsedMs,
 			timingScope:
 				"articleReadyMs measures the whole-PDF reading scope opening the player; articleChecksElapsedMs includes article/selection regression checks and is not startup latency.",
-			limits: bookBenchmark
-				? "Test-only origin grant; checks full reading-text digest, body highlighting, unchanged visible header, explicit header/cross-page selections, and filtered continuation. Does not cover native menu UI, permission-dialog activation, speech quality or target-device latency."
-				: speechCheck
-					? "Test-only host grant, cached MUNI PDF and pinned cached English model; actual CPU worker PCM and word timing validation across the acknowledgement/abstract page boundary. Does not validate physical audio quality, hardware GPU behavior, or target-device latency."
-					: "Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered.",
+			limits,
 		}
 		await $`mkdir -p ${root + "/.cache/evidence"}`.quiet()
 		await Bun.write(
@@ -317,7 +326,7 @@ async function probe() {
 		}
 	} finally {
 		await closeChromeProbe(view)
-		server.stop(true)
+		await server.stop(true)
 	}
 }
 await probe()

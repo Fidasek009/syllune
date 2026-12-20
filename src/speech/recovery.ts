@@ -2,12 +2,15 @@ import type { SpeechClip } from "./protocol.ts"
 
 import { SpeechTextError } from "./errors.ts"
 
+const MAX_RECOVERY_DEPTH = 3
+const FALLBACK_SAMPLE_RATE = 22_050
+
 /** Bisect a source-specific failure at word boundaries; keep all usable audio in order. */
 export async function synthesizeWithRecovery(
 	text: string,
 	synthesize: (text: string) => Promise<SpeechClip>,
 ): Promise<SpeechClip> {
-	const parts: { clip: SpeechClip; offset: number }[] = []
+	const parts: Array<{ clip: SpeechClip; offset: number }> = []
 	let skipped = false
 	const visit = async (input: string, offset: number, depth: number): Promise<void> => {
 		try {
@@ -18,10 +21,10 @@ export async function synthesizeWithRecovery(
 			const spaces = [...input.matchAll(/\s+/gu)].filter(
 				(space) => space.index > 0 && space.index + space[0].length < input.length,
 			)
-			const middle = spaces.sort(
+			const middle = spaces.toSorted(
 				(a, b) => Math.abs(a.index - input.length / 2) - Math.abs(b.index - input.length / 2),
 			)[0]
-			if (!middle || depth === 3) {
+			if (!middle || depth === MAX_RECOVERY_DEPTH) {
 				skipped = true
 				return
 			}
@@ -31,8 +34,9 @@ export async function synthesizeWithRecovery(
 		}
 	}
 	await visit(text, 0, 0)
-	if (parts.length === 1 && !skipped) return parts[0]!.clip
-	const sampleRate = parts[0]?.clip.sampleRate ?? 22050
+	const onlyPart = parts[0]
+	if (onlyPart !== undefined && parts.length === 1 && !skipped) return onlyPart.clip
+	const sampleRate = parts[0]?.clip.sampleRate ?? FALLBACK_SAMPLE_RATE
 	const pcm = new Float32Array(
 		Math.max(
 			1,

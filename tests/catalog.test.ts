@@ -23,13 +23,14 @@ test("catalog assets are pinned and every entry resolves", () => {
 })
 
 test("unsupported catalog entries remain addressable for deletion but are not offered", () => {
-	for (const voice of catalogVoices) {
-		if (voice.unsupported) {
-			expect(voices).not.toContain(voice)
-			expect(getVoice(voice.id)).toBe(voice)
-			expect(languageLabel(voice)).toBeTruthy()
-		} else expect(voices).toContain(voice)
-	}
+	const unsupported = catalogVoices.filter((voice) => voice.unsupported)
+	const supported = catalogVoices.filter((voice) => !voice.unsupported)
+	expect(
+		unsupported.every(
+			(voice) => !voices.includes(voice) && getVoice(voice.id) === voice && Boolean(languageLabel(voice)),
+		),
+	).toBe(true)
+	expect(supported.every((voice) => voices.includes(voice))).toBe(true)
 })
 
 test("grapheme voice tokens keep original word spans and reject unreadable characters", () => {
@@ -50,7 +51,7 @@ test("language labels omit redundant regions and keep catalog dialects distinct"
 test("quality labels and order stay consistent", () => {
 	expect(qualityLabel("x_low")).toBe("Extra low")
 	expect(qualityLabel("medium")).toBe("Medium")
-	expect(["high", "x_low", "medium", "low"].sort((a, b) => qualityRank(a) - qualityRank(b))).toEqual([
+	expect(["high", "x_low", "medium", "low"].toSorted((a, b) => qualityRank(a) - qualityRank(b))).toEqual([
 		"x_low",
 		"low",
 		"medium",

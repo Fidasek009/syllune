@@ -39,7 +39,7 @@ async function fixture() {
 	return root
 }
 
-interface MockState {
+type MockState = {
 	exists?: boolean
 	profileStatus?: number
 	listingStatus?: number
@@ -56,13 +56,13 @@ async function withAmo(
 	run: (context: {
 		root: string
 		base: string
-		requests: string[]
-		metadata: Record<string, unknown>[]
+		requests: Array<string>
+		metadata: Array<Record<string, unknown>>
 	}) => Promise<void>,
 ) {
 	const root = await fixture()
-	const requests: string[] = []
-	const metadata: Record<string, unknown>[] = []
+	const requests: Array<string> = []
+	const metadata: Array<Record<string, unknown>> = []
 	const previews = state.exists
 		? [
 				{ id: 1, position: 1 },
@@ -84,7 +84,11 @@ async function withAmo(
 			requests.push(`${request.method} ${path}`)
 			const jwt = request.headers.get("Authorization")?.replace("JWT ", "").split(".") ?? []
 			expect(jwt).toHaveLength(3)
-			const claims = JSON.parse(Buffer.from(jwt[1]!, "base64url").toString())
+			const claims = JSON.parse(Buffer.from(jwt[1]!, "base64url").toString()) as {
+				iss: string
+				exp: number
+				iat: number
+			}
 			expect(claims.iss).toBe(issuer)
 			expect(claims.exp).toBeGreaterThan(Date.now() / 1000)
 			expect(claims.exp - claims.iat).toBeLessThanOrEqual(300)
@@ -109,7 +113,7 @@ async function withAmo(
 				return Response.json(
 					{
 						guid: extensionId,
-						...(state.privateAccess === false ? {} : { channels: ["listed"] }),
+						...(state.privateAccess !== false && { channels: ["listed"] }),
 						previews,
 					},
 					{ status: state.listingStatus ?? (state.exists ? 200 : 404) },
@@ -131,7 +135,7 @@ async function withAmo(
 					validation: { errors: 0, warnings: 0, notices: 0 },
 				})
 			if (path === addon && request.method === "PUT") {
-				metadata.push(await request.json())
+				metadata.push((await request.json()) as Record<string, unknown>)
 				state.exists = true
 				return Response.json({ guid: extensionId, version: { id: 7, edit_url: "https://example.invalid/review" } })
 			}
@@ -143,7 +147,8 @@ async function withAmo(
 				return Response.json({}, { status: state.sourceFailure ? 500 : 200 })
 			}
 			if (path === addon && request.method === "PATCH") {
-				if (request.headers.get("Content-Type")?.includes("application/json")) metadata.push(await request.json())
+				if (request.headers.get("Content-Type")?.includes("application/json"))
+					metadata.push((await request.json()) as Record<string, unknown>)
 				else expect((await request.formData()).get("icon")).toBeInstanceOf(File)
 				return Response.json({})
 			}
@@ -151,7 +156,9 @@ async function withAmo(
 				if (request.method === "GET") return Response.json({ privacy_policy: null })
 				if (state.rateLimits && state.rateLimits-- > 0)
 					return Response.json({}, { status: 429, headers: { "Retry-After": state.retryAfter ?? "0" } })
-				expect(await request.json()).toEqual({ privacy_policy: { "en-US": await Bun.file("PRIVACY.md").text() } })
+				expect(await request.json()).toEqual({
+					privacy_policy: { "en-US": await Bun.file(join(import.meta.dirname, "..", "PRIVACY.md")).text() },
+				})
 				return Response.json({})
 			}
 			if (path === `${addon}previews/` && request.method === "POST") {
@@ -197,7 +204,7 @@ test.each([false, true])("Mozilla client creates/updates listing=%s and submits 
 		})
 		expect(JSON.stringify(metadata[0])).toContain("/blob/v0.1.0/SOURCE_CODE_REVIEW.md")
 		expect(JSON.stringify(metadata[0])).not.toContain('"license":"MIT"')
-		if (exists) expect(metadata[1]).not.toHaveProperty("version")
+		expect(!exists || (metadata[1] !== undefined && !Object.hasOwn(metadata[1], "version"))).toBe(true)
 		expect(requests).toContain(`PATCH addons/addon/${extensionId}/versions/7/`)
 		expect(requests.filter((item) => item === `POST addons/addon/${extensionId}/previews/`)).toHaveLength(
 			exists ? 0 : 2,
@@ -236,7 +243,7 @@ test("AMO respects long Retry-After by stopping instead of retrying early", asyn
 
 test("Firefox honors an hourly AMO cooldown", async () => {
 	await withAmo({ exists: true, rateLimits: 1, retryAfter: "3600" }, async ({ root, base }) => {
-		const waits: number[] = []
+		const waits: Array<number> = []
 		await submitFirefox({ version: "0.1.0", dryRun: false, extensionId, issuer, secret, root }, base, async (ms) => {
 			waits.push(ms)
 		})

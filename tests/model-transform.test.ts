@@ -1,11 +1,56 @@
 import { expect, test } from "bun:test"
-import protobuf from "protobufjs"
+import { parse } from "protobufjs"
 
 import { instrumentInWorker } from "../src/speech/instrument-client.ts"
 import { instrumentModel, splitVoice } from "../src/speech/instrument.ts"
 
-const schema = protobuf.parse(await Bun.file(new URL("../vendor/onnx/onnx.proto3", import.meta.url)).text()).root
+const schema = parse(await Bun.file(new URL("../vendor/onnx/onnx.proto3", import.meta.url)).text()).root
 const Model = schema.lookupType("onnx.ModelProto")
+
+type NodeObject = {
+	name?: string
+	opType?: string
+	input?: Array<string>
+	output?: Array<string>
+	domain?: string
+	attribute?: Array<{
+		name?: string
+		type?: number
+		ints?: Array<number>
+		g?: { name?: string; node?: Array<NodeObject>; output?: Array<{ name?: string }> }
+	}>
+	[key: string]: unknown
+}
+
+type ValueObject = {
+	name?: string
+	type?: { tensorType?: { elemType?: number } }
+	[key: string]: unknown
+}
+
+type ModelObject = {
+	graph: {
+		name?: string
+		node: Array<NodeObject>
+		initializer: Array<{
+			name?: string
+			dataType?: number
+			dims?: Array<number>
+			rawData?: Uint8Array
+			[key: string]: unknown
+		}>
+		input?: Array<ValueObject>
+		output: Array<ValueObject>
+		valueInfo?: Array<ValueObject>
+		[key: string]: unknown
+	}
+	docString?: string
+	[key: string]: unknown
+}
+
+function decodeModel(bytes: Uint8Array): ModelObject {
+	return Model.toObject(Model.decode(bytes)) as ModelObject
+}
 const fixture = (ceils = 1, names: "scoped" | "numeric" | "absent" = "scoped", strides = [8, 8, 4]) =>
 	Model.encode(
 		Model.create({
@@ -20,9 +65,9 @@ const fixture = (ceils = 1, names: "scoped" | "numeric" | "absent" = "scoped", s
 						output: ["frames"],
 					})),
 					...strides.map((stride, index) => ({
-						...(names === "absent"
-							? {}
-							: { name: names === "scoped" ? `/dec/ups.${index}/ConvTranspose` : `ConvTranspose_${5875 + index}` }),
+						...(names !== "absent" && {
+							name: names === "scoped" ? `/dec/ups.${index}/ConvTranspose` : `ConvTranspose_${5875 + index}`,
+						}),
 						opType: "ConvTranspose",
 						input: ["audio"],
 						output: ["audio"],
@@ -37,9 +82,9 @@ const fixture = (ceils = 1, names: "scoped" | "numeric" | "absent" = "scoped", s
 
 test("model instrumentation preserves original operators and weights while exposing duration frames", () => {
 	const source = fixture()
-	const sourceModel = Model.toObject(Model.decode(source)) as any
+	const sourceModel = decodeModel(source)
 	const transformed = instrumentModel(Uint8Array.from(source).buffer)
-	const result = Model.toObject(Model.decode(transformed)) as any
+	const result = decodeModel(transformed)
 	expect(result.graph.node.slice(0, -1)).toEqual(sourceModel.graph.node)
 	expect(result.graph.initializer).toEqual(sourceModel.graph.initializer)
 	expect(result.graph.node.at(-1)).toMatchObject({
@@ -73,18 +118,18 @@ test("catalog exports with numeric or absent node names retain genuine duration 
 			[8, 8, 2, 2],
 		]) {
 			const source = fixture(1, names, strides)
-			const original = Model.toObject(Model.decode(source)) as any
-			const transformed = Model.toObject(Model.decode(instrumentModel(Uint8Array.from(source).buffer))) as any
+			const original = decodeModel(source)
+			const transformed = decodeModel(instrumentModel(Uint8Array.from(source).buffer))
 			expect(transformed.graph.node.slice(0, -1)).toEqual(original.graph.node)
 			expect(transformed.graph.initializer).toEqual(original.graph.initializer)
-			expect(transformed.graph.node.at(-1).input).toEqual(["frames"])
-			expect(transformed.graph.output.at(-1).name).toBe("read_aloud_durations")
+			expect(transformed.graph.node.at(-1)?.input).toEqual(["frames"])
+			expect(transformed.graph.output.at(-1)?.name).toBe("read_aloud_durations")
 		}
 	}
 })
 
 test("duplicate graph operations share a value while keeping exported and nonstandard outputs", () => {
-	const original = Model.toObject(Model.decode(fixture())) as any
+	const original = decodeModel(fixture())
 	original.graph.node.unshift(
 		{ opType: "Shape", input: ["predictions"], output: ["first-shape"] },
 		{ opType: "Shape", input: ["predictions"], output: ["second-shape"] },
@@ -94,14 +139,14 @@ test("duplicate graph operations share a value while keeping exported and nonsta
 	)
 	original.graph.valueInfo = [{ name: "second-shape" }, { name: "first-shape" }]
 	const bytes = Model.encode(original).finish()
-	const result = Model.toObject(Model.decode(instrumentModel(Uint8Array.from(bytes).buffer))) as any
-	expect(result.graph.node.slice(0, 4).map((node: { output: string[] }) => node.output)).toEqual([
+	const result = decodeModel(instrumentModel(Uint8Array.from(bytes).buffer))
+	expect(result.graph.node.slice(0, 4).map((node) => node.output)).toEqual([
 		["first-shape"],
 		["output"],
 		["custom-shape"],
 		["combined"],
 	])
-	expect(result.graph.node[3].input).toEqual(["first-shape", "output", "custom-shape"])
+	expect(result.graph.node[3]?.input).toEqual(["first-shape", "output", "custom-shape"])
 	expect(result.graph.valueInfo).toEqual([{ name: "first-shape" }])
 
 	// A nested graph can capture a value by name even without an explicit node input.
@@ -112,9 +157,9 @@ test("duplicate graph operations share a value while keeping exported and nonsta
 		attribute: [{ name: "then_branch", type: 5, g: { name: "branch", output: [{ name: "second-shape" }] } }],
 	})
 	const nested = Model.encode(original).finish()
-	const kept = Model.toObject(Model.decode(instrumentModel(Uint8Array.from(nested).buffer))) as any
-	expect(kept.graph.node[1].output).toEqual(["second-shape"])
-	expect(kept.graph.node[4].input[0]).toBe("second-shape")
+	const kept = decodeModel(instrumentModel(Uint8Array.from(nested).buffer))
+	expect(kept.graph.node[1]?.output).toEqual(["second-shape"])
+	expect(kept.graph.node[4]?.input?.[0]).toBe("second-shape")
 })
 
 test("voice preparation runs in a worker and returns the same instrumented graph", async () => {
@@ -134,6 +179,7 @@ test("cancelling voice preparation terminates its worker without saving a result
 	let terminated = false
 	const worker = {
 		postMessage: () => {},
+		addEventListener: () => {},
 		terminate: () => {
 			terminated = true
 		},
@@ -180,19 +226,15 @@ const vocoderFixture = (strides = [8, 8, 4]) =>
 
 test("voice split keeps the vocoder in a decoder graph that takes the latent", () => {
 	const result = splitVoice(Uint8Array.from(vocoderFixture()).buffer)
-	const encoder = Model.toObject(Model.decode(result.encoder)) as any
-	const decoder = Model.toObject(Model.decode(result.decoder)) as any
-	expect(encoder.graph.node.map((node: { name: string }) => node.name)).toEqual(["scale", "ceil", "durations", "relu"])
-	expect(encoder.graph.output.map((value: { name: string }) => value.name)).toEqual(["hidden", "read_aloud_durations"])
-	expect(decoder.graph.node.map((node: { name: string }) => node.name)).toEqual(["ups-0", "ups-1", "ups-2"])
-	expect(decoder.graph.input.map((value: { name: string }) => value.name)).toEqual(["hidden"])
-	expect(decoder.graph.output.map((value: { name: string }) => value.name)).toEqual(["output"])
-	expect(decoder.graph.initializer.map((value: { name: string }) => value.name)).toEqual([
-		"weight-0",
-		"weight-1",
-		"weight-2",
-	])
-	expect(encoder.graph.initializer.map((value: { name: string }) => value.name)).toEqual(["scale"])
+	const encoder = decodeModel(result.encoder)
+	const decoder = decodeModel(result.decoder)
+	expect(encoder.graph.node.map((node) => node.name)).toEqual(["scale", "ceil", "durations", "relu"])
+	expect(encoder.graph.output.map((value) => value.name)).toEqual(["hidden", "read_aloud_durations"])
+	expect(decoder.graph.node.map((node) => node.name)).toEqual(["ups-0", "ups-1", "ups-2"])
+	expect(decoder.graph.input?.map((value) => value.name)).toEqual(["hidden"])
+	expect(decoder.graph.output.map((value) => value.name)).toEqual(["output"])
+	expect(decoder.graph.initializer.map((value) => value.name)).toEqual(["weight-0", "weight-1", "weight-2"])
+	expect(encoder.graph.initializer.map((value) => value.name)).toEqual(["scale"])
 })
 
 test("voice split rejects graphs whose vocoder cannot stand alone", () => {

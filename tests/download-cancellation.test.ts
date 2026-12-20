@@ -6,9 +6,9 @@ test("deletion cancels an existing download without cancelling a later download 
 	const id = crypto.randomUUID()
 	const first = voiceDownloadCancellation(id, new AbortController().signal)
 	const otherVoice = voiceDownloadCancellation(crypto.randomUUID(), new AbortController().signal)
-	const aborted = new Promise<void>((resolve) =>
-		first.signal.addEventListener("abort", () => resolve(), { once: true }),
-	)
+	const aborted = new Promise<void>((resolve) => {
+		first.signal.addEventListener("abort", () => resolve(), { once: true })
+	})
 	cancelVoiceDownloads(id)
 	// Create this listener before asynchronous delivery of the earlier request.
 	const replacement = voiceDownloadCancellation(id, new AbortController().signal)

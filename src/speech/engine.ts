@@ -10,14 +10,14 @@ import { sendSpeechHost, SPEECH_GPU_FAILURE_KEY } from "./host-protocol.ts"
 import { readVoice } from "./vault.ts"
 import { isWorkerResponse, type WorkerCommand, type WorkerRequest, type WorkerSuccess } from "./worker-protocol.ts"
 
-export interface SpeechWorker {
+export type SpeechWorker = {
 	onmessage: ((event: MessageEvent<unknown>) => unknown) | null
 	onerror: ((event: ErrorEvent) => unknown) | null
-	postMessage(message: WorkerRequest, transfer: Transferable[]): void
+	postMessage(message: WorkerRequest, transfer: Array<Transferable>): void
 	terminate(): void
 }
 
-export interface SpeechEngineRuntime {
+export type SpeechEngineRuntime = {
 	readVoice: typeof readVoice
 	createWorker(backend: "cpu" | "gpu"): SpeechWorker
 	gpuAvailable(): Promise<boolean>
@@ -26,7 +26,10 @@ export interface SpeechEngineRuntime {
 
 type VoiceData = { model: VoiceModel; config: VoiceConfig; modelReadMs: number }
 
-const GPU_STARTUP_TIMEOUT_MS = 3_000
+const GPU_STARTUP_TIMEOUT_MS = 3000
+const MAX_CACHED_CLIP_BYTES = 4_000_000
+const MAX_CACHED_CLIPS = 12
+const MAX_CACHE_BYTES = 8_000_000
 
 let gpuUnavailable = false
 const defaultRuntime: SpeechEngineRuntime = {
@@ -69,6 +72,7 @@ class SpeechSession {
 		private worker: SpeechWorker,
 		readonly backend: "cpu" | "gpu",
 	) {
+		// eslint-disable-next-line unicorn/prefer-add-event-listener -- Single lifetime handler; addEventListener would stack
 		worker.onerror = () => this.close(new Error("The speech worker stopped unexpectedly"))
 	}
 
@@ -89,6 +93,7 @@ class SpeechSession {
 			const finish = () => {
 				clearTimeout(timer)
 				this.rejectPending = undefined
+				// eslint-disable-next-line unicorn/prefer-add-event-listener -- Per-request handler, cleared on settle
 				this.worker.onmessage = null
 			}
 			const fail = (error: Error) => {
@@ -96,8 +101,9 @@ class SpeechSession {
 				reject(error)
 			}
 			this.rejectPending = fail
+			// eslint-disable-next-line unicorn/prefer-add-event-listener -- One in-flight request; replaced per request
 			this.worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-				if (!data || typeof data !== "object" || !("id" in data) || data.id !== id) return
+				if (data === null || typeof data !== "object" || !("id" in data) || data.id !== id) return
 				if (!isWorkerResponse(data) || (data.ok && data.type !== message.type)) {
 					fail(new Error("Invalid speech response"))
 					return
@@ -141,7 +147,7 @@ type Candidate = {
 export class SpeechEngine {
 	diagnostics: SpeechDiagnostics = {}
 	private primary: SpeechSession | undefined
-	private candidates: Candidate[] = []
+	private candidates: Array<Candidate> = []
 	private loadedConfig: VoiceConfig | undefined
 	private loadedBlob: Blob | undefined
 	private modelReadMs = 0
@@ -212,6 +218,7 @@ export class SpeechEngine {
 				} catch {
 					this.runtime.disableGpu()
 				}
+				return undefined
 			}
 			// Copy legacy buffers before sending them to the CPU. An immutable Blob
 			// remains available if GPU discovery finishes during CPU preparation.
@@ -231,7 +238,7 @@ export class SpeechEngine {
 				pending.push(
 					Promise.race([availability, cpuFinished]).then((available) => {
 						const candidate = available && epoch === this.epoch && !this.primary && startGpu()
-						if (!candidate) throw speechFailure("cancelled")
+						if (candidate === false || candidate === undefined) throw speechFailure("cancelled")
 						this.candidates.push(candidate)
 						return candidate.ready
 					}),
@@ -296,13 +303,19 @@ export class SpeechEngine {
 					this.generate(text, speed, generation).then((clip) => {
 						// Completed work can be reused after Next/Previous, but never
 						// across model disposal or a change in reading ownership.
-						if (epoch === this.epoch && cacheEpoch === this.cacheEpoch && clip.pcm.byteLength <= 4_000_000) {
+						if (
+							epoch === this.epoch &&
+							cacheEpoch === this.cacheEpoch &&
+							clip.pcm.byteLength <= MAX_CACHED_CLIP_BYTES
+						) {
 							this.clips.set(key, clip)
 							this.clipBytes += clip.pcm.byteLength
-							while (this.clips.size > 12 || this.clipBytes > 8_000_000) {
-								const oldest = this.clips.keys().next().value!
-								this.clipBytes -= this.clips.get(oldest)!.pcm.byteLength
-								this.clips.delete(oldest)
+							while (this.clips.size > MAX_CACHED_CLIPS || this.clipBytes > MAX_CACHE_BYTES) {
+								const oldest = this.clips.entries().next()
+								if (oldest.done) break
+								const [oldestKey, oldestClip] = oldest.value
+								this.clipBytes -= oldestClip.pcm.byteLength
+								this.clips.delete(oldestKey)
 							}
 						}
 						if (epoch !== this.epoch || generation !== this.generation) throw speechFailure("cancelled")

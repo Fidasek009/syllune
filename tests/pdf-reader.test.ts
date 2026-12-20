@@ -29,9 +29,9 @@ test("PDF discovery rejects a reader without its source tab, another tab, or an 
 })
 
 test("reader sources support extensionless documents and local user-selected files", () => {
-	for (const source of ["https://arxiv.org/pdf/2404.07981", "file:///home/user/Downloads/paper.pdf"]) {
-		const url = `${root}pdf.html?src=${encodeURIComponent(source)}&source=7`
-		expect(isPdfReaderUrl(url, root, source, 7)).toBe(true)
+	for (const candidate of ["https://arxiv.org/pdf/2404.07981", "file:///home/user/Downloads/paper.pdf"]) {
+		const url = `${root}pdf.html?src=${encodeURIComponent(candidate)}&source=7`
+		expect(isPdfReaderUrl(url, root, candidate, 7)).toBe(true)
 	}
 	expect(isPdfReaderUrl(`${root}pdf.html?src=${encodeURIComponent("javascript:alert(1)")}`, root)).toBe(false)
 })

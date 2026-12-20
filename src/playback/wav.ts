@@ -17,9 +17,9 @@ export function speechWav(pcm: Float32Array, sampleRate: number): Blob {
 	view.setUint16(34, 16, true)
 	tag(36, "data")
 	view.setUint32(40, pcm.length * 2, true)
-	for (let i = 0; i < pcm.length; i++) {
-		const value = Math.max(-1, Math.min(1, pcm[i]!))
-		view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true)
+	for (const [i, sample] of pcm.entries()) {
+		const value = Math.max(-1, Math.min(1, sample))
+		view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32_768 : 32_767)), true)
 	}
 	return new Blob([bytes], { type: "audio/wav" })
 }

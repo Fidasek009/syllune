@@ -14,6 +14,7 @@ export default defineConfig({
 				name: "packaged-pdf-worker",
 				transform(code, id) {
 					if (id.endsWith("/pdfjs-dist/build/pdf.mjs")) return adaptPdfMain(code)
+					return undefined
 				},
 			},
 		],
@@ -80,15 +81,13 @@ export default defineConfig({
 			"unlimitedStorage",
 			...(browser === "chrome" ? ["offscreen" as const] : []),
 		],
-		...(browser === "chrome"
-			? {
-					// Voice downloads and PCM transport use the typed-array encoding APIs
-					// introduced in Chrome 140.
-					minimum_chrome_version: "140",
-					cross_origin_embedder_policy: { value: "require-corp" as const },
-					cross_origin_opener_policy: { value: "same-origin" as const },
-				}
-			: {}),
+		...(browser === "chrome" && {
+			// Voice downloads and PCM transport use the typed-array encoding APIs
+			// introduced in Chrome 140.
+			minimum_chrome_version: "140",
+			cross_origin_embedder_policy: { value: "require-corp" as const },
+			cross_origin_opener_policy: { value: "same-origin" as const },
+		}),
 		optional_host_permissions: ["https://*/*", "http://*/*", "file:///*"],
 		action: { default_title: "Read this page" },
 		options_ui: { page: "voices.html", open_in_tab: true },
@@ -97,19 +96,18 @@ export default defineConfig({
 			extension_pages:
 				"script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; worker-src 'self'; connect-src 'self' http: https: file:",
 		},
-		...(browser === "firefox"
-			? {
-					browser_specific_settings: {
-						gecko: {
-							id: process.env.FIREFOX_EXTENSION_ID || "read-aloud@fidasek009.github.io",
-							// AMO checks the data-consent key against Android 142 as well.
-							// Do not add gecko_android: only desktop is supported/tested.
-							// Filters use CSS anchor positioning, enabled by default in 147.
-							strict_min_version: "147.0",
-							data_collection_permissions: { required: ["none"] },
-						},
-					},
-				}
-			: {}),
+		...(browser === "firefox" && {
+			browser_specific_settings: {
+				gecko: {
+					// eslint-disable-next-line typescript/prefer-nullish-coalescing -- Empty env must fall back
+					id: process.env.FIREFOX_EXTENSION_ID || "read-aloud@fidasek009.github.io",
+					// AMO checks the data-consent key against Android 142 as well.
+					// Do not add gecko_android: only desktop is supported/tested.
+					// Filters use CSS anchor positioning, enabled by default in 147.
+					strict_min_version: "147.0",
+					data_collection_permissions: { required: ["none"] },
+				},
+			},
+		}),
 	}),
 })

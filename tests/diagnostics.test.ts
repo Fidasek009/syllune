@@ -45,7 +45,7 @@ test("diagnostics reject malformed timings, unknown voices and raw fallback mess
 		speechDiagnostics({
 			voice: "Private article text",
 			gpuFallbackReason: "GPU failed while reading Private article text",
-			loadMs: NaN,
+			loadMs: Number.NaN,
 			synthesisMs: -1,
 			threads: 1.5,
 			backend: "cloud",
@@ -62,7 +62,7 @@ test("worker timings accept only declared fields with appropriate values", () =>
 	for (const value of [
 		null,
 		[],
-		{ sessionMs: NaN },
+		{ sessionMs: Number.NaN },
 		{ sessionMs: -1 },
 		{ sessionMs: true },
 		{ threads: 0 },

@@ -44,7 +44,7 @@ async function command(path: string, body?: unknown, method = body === undefined
 	const r = await fetch(endpoint + path, {
 		method,
 		headers: { "Content-Type": "application/json" },
-		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 		signal: AbortSignal.timeout(240_000),
 	})
 	const x: any = await r.json()
@@ -52,7 +52,7 @@ async function command(path: string, body?: unknown, method = body === undefined
 	return x.value
 }
 const run = (path: string, body?: unknown, method?: string) => command("/session/" + session + path, body, method)
-const script = (s: string, args: unknown[] = []) => run("/execute/sync", { script: s, args })
+const script = (s: string, args: Array<unknown> = []) => run("/execute/sync", { script: s, args })
 const evaluate = <T>(expression: string) => script(`return (${expression})`) as Promise<T>
 async function element(selector: string) {
 	return run("/element", { using: "css selector", value: selector })

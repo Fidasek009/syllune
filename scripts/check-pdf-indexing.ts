@@ -1,8 +1,9 @@
-import type {} from "../src/reading/bridge.ts"
+import type {} from "@/reading/bridge.ts"
+import type { browser } from "wxt/browser"
 
 import { pageScript } from "./page-script.ts"
 
-interface IndexingGate {
+type IndexingGate = {
 	held: number
 	release(): void
 }
@@ -17,7 +18,7 @@ function installIndexingGate() {
 	window.addEventListener("unhandledrejection", (event) => {
 		document.documentElement.dataset.probeError = String(event.reason)
 	})
-	const waiting: (() => void)[] = []
+	const waiting: Array<() => void> = []
 	let released = false
 	const gate: IndexingGate = {
 		held: 0,
@@ -28,7 +29,7 @@ function installIndexingGate() {
 	}
 	;(window as IndexingWindow).__pdfIndexingGate = gate
 	const post = Worker.prototype.postMessage
-	Worker.prototype.postMessage = function (message: unknown, ...options: unknown[]) {
+	Worker.prototype.postMessage = function (message: unknown, ...options: Array<unknown>) {
 		const send = () => Reflect.apply(post, this, [message, ...options])
 		if (
 			!released &&
@@ -60,8 +61,8 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 	const gate = (window as IndexingWindow).__pdfIndexingGate
 	if (!gate?.held) throw new Error("The PDF indexing fixture did not hold later pages")
 	const globals = globalThis as unknown as {
-		chrome: typeof import("wxt/browser").browser
-		browser?: typeof import("wxt/browser").browser
+		chrome: typeof browser
+		browser?: typeof browser
 	}
 	const api = globals.browser ?? globals.chrome
 	const tab = await api.tabs.getCurrent()
@@ -85,9 +86,9 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 		// subsequent selection behind article preparation's indexing promise.
 		const article = await Promise.race([
 			invoke(false),
-			new Promise<never>((_, reject) =>
-				setTimeout(() => reject(new Error("Article preparation blocked selection routing")), 2000),
-			),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => reject(new Error("Article preparation blocked selection routing")), 2000)
+			}),
 		])
 		if (!article.ok) throw new Error("Article preparation was not accepted")
 		const layer = document.querySelector(".pdf-page .textLayer")
@@ -114,7 +115,9 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 			throw new Error("Reading scope does not match the selected text during indexing")
 	}
 	gate.release()
-	await new Promise<void>((resolve) => setTimeout(resolve, 100))
+	await new Promise<void>((resolve) => {
+		setTimeout(resolve, 100)
+	})
 	if (document.querySelectorAll(".pdf-page").length === 60)
 		throw new Error("Superseded PDF indexing kept preparing pages")
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
@@ -129,7 +132,7 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 	return {
 		duringIndexing: mode,
 		scopePreserved: true,
-		...(mode === "missing" ? { rejectedSelectionDoesNotAutostart: true } : {}),
+		...(mode === "missing" ? { rejectedSelectionDoesNotAutostart: true } : undefined),
 	}
 }
 

@@ -3,31 +3,31 @@ import { maximumReadingCharacters, readingPartCharacters } from "./limits.ts"
 import { normalizeDocument } from "./normalize.ts"
 import { projectRun } from "./runs.ts"
 
-export interface TextRun {
+export type TextRun = {
 	from: number
 	to: number
 	readonly node: Text
 	offset: number
 }
-export interface ReadingDocument {
+export type ReadingDocument = {
 	text: string
-	runs: TextRun[]
+	runs: Array<TextRun>
 	more?: boolean
 }
-export interface ReadingPart {
+export type ReadingPart = {
 	document: ReadingDocument
 	next: ReadingPoint | undefined
 }
 /** A live DOM position in the reading source. */
-export interface ReadingPoint {
+export type ReadingPoint = {
 	container: Node
 	offset: number
 }
 
 /** Join page documents in reading order while retaining each page's live DOM binding. */
-export function concatDocuments(parts: readonly ReadingDocument[]): ReadingDocument {
+export function concatDocuments(parts: ReadonlyArray<ReadingDocument>): ReadingDocument {
 	let text = ""
-	const runs: TextRun[] = []
+	const runs: Array<TextRun> = []
 	for (const part of parts) {
 		const base = text.length
 		for (const run of part.runs) {
@@ -39,16 +39,22 @@ export function concatDocuments(parts: readonly ReadingDocument[]): ReadingDocum
 }
 
 /** Runs are ordered by source offset, including when normalization splits a run. */
-export function overlappingRuns(source: ReadingDocument, start: number, end: number): TextRun[] {
+export function overlappingRuns(source: ReadingDocument, start: number, end: number): Array<TextRun> {
 	let low = 0
 	let high = source.runs.length
 	while (low < high) {
 		const middle = (low + high) >>> 1
-		if (source.runs[middle]!.to <= start) low = middle + 1
+		const middleRun = source.runs[middle]
+		if (!middleRun || middleRun.to <= start) low = middle + 1
 		else high = middle
 	}
-	const result: TextRun[] = []
-	while (low < source.runs.length && source.runs[low]!.from < end) result.push(source.runs[low++]!)
+	const result: Array<TextRun> = []
+	while (low < source.runs.length) {
+		const run = source.runs[low]
+		if (!run || run.from >= end) break
+		result.push(run)
+		low++
+	}
 	return result
 }
 
@@ -63,7 +69,7 @@ function capture(
 	seed?: ReadingDocument,
 ): ReadingPart | undefined {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
-	const runs: TextRun[] = seed ? [...seed.runs] : []
+	const runs: Array<TextRun> = seed ? [...seed.runs] : []
 	let text = seed?.text ?? "",
 		lastBlock: Element | null =
 			(seed?.runs.at(-1)?.node.parentElement ?? range?.startContainer.parentElement)?.closest(blockSelector) ?? null
@@ -124,7 +130,7 @@ export function captureDocument(mode: "selection" | "article"): ReadingDocument 
 	const range = mode === "selection" && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null
 	if (mode === "selection" && (!range || range.collapsed)) throw new Error("Select some text to read first.")
 	let root: Node = range?.commonAncestorContainer ?? articleRoot()
-	if (root.nodeType === Node.TEXT_NODE) root = root.parentNode!
+	if (root.nodeType === Node.TEXT_NODE && root.parentNode) root = root.parentNode
 	const captured = capture(root, range, mode === "article")
 	if (!captured) throw new Error(emptyDocumentMessage)
 	return captured.document

@@ -21,14 +21,14 @@ function fakeBackend(overrides: Partial<Backend> = {}): Backend {
 
 const clip = (pcm = Float32Array.of(0.1, -0.2)): SpeechClip => ({
 	pcm,
-	sampleRate: 22050,
+	sampleRate: 22_050,
 	words: [{ start: 0, end: 1, from: 0, to: 1 }],
 })
 
 test("speech messages reject malformed and oversized input before crossing the inference boundary", () => {
 	expect(speechRequest({ id: 1, type: "synthesize", text: "hello", speed: 1 })).toBe(true)
 	expect(speechRequest({ id: 1, type: "synthesize", text: "a".repeat(4001), speed: 1 })).toBe(false)
-	expect(speechRequest({ id: 1, type: "synthesize", text: "hello", speed: NaN })).toBe(false)
+	expect(speechRequest({ id: 1, type: "synthesize", text: "hello", speed: Number.NaN })).toBe(false)
 	expect(speechRequest({ id: 1, type: "load", voice: "a".repeat(161) })).toBe(false)
 	expect(speechRequest({ id: 1.5, type: "cancel" })).toBe(false)
 })
@@ -51,7 +51,10 @@ test("changing a voice invalidates in-flight speech even without a separate canc
 	let cancelled = 0
 	const service = new SpeechService(
 		fakeBackend({
-			synthesize: () => new Promise((resolve) => (finish = resolve)),
+			synthesize: () =>
+				new Promise((resolve) => {
+					finish = resolve
+				}),
 			cancelQueued: () => cancelled++,
 		}),
 	)
@@ -68,12 +71,15 @@ test("changing a voice invalidates in-flight speech even without a separate canc
 })
 
 test("replaced or closed readers cannot receive late speech from the shared model host", async () => {
-	const completions: ((clip: SpeechClip) => void)[] = []
+	const completions: Array<(clip: SpeechClip) => void> = []
 	let releases = 0
 	const service = new SpeechService(
 		fakeBackend({
 			diagnostics: { voice: "en_US-ljspeech-medium" },
-			synthesize: () => new Promise((resolve) => completions.push(resolve)),
+			synthesize: () =>
+				new Promise((resolve) => {
+					completions.push(resolve)
+				}),
 			clearClips: () => {
 				releases++
 			},
@@ -133,15 +139,13 @@ test("deleting a voice cancels its pending load but leaves unrelated voice prepa
 })
 
 test("cancelling the same reader prevents an in-flight content recovery from spawning new synthesis", async () => {
-	let reject: (error: Error) => void = () => {}
+	const failure = Promise.withResolvers<never>()
 	let calls = 0
 	const service = new SpeechService(
 		fakeBackend({
 			synthesize: () => {
 				calls++
-				return new Promise((_resolve, fail) => {
-					reject = fail
-				})
+				return failure.promise
 			},
 		}),
 	)
@@ -149,7 +153,7 @@ test("cancelling the same reader prevents an in-flight content recovery from spa
 		await service.request("reader", { id: 1, type: "load", voice: "en_US-ljspeech-medium" })
 		const pending = service.request("reader", { id: 2, type: "synthesize", text: "first broken last", speed: 1 })
 		await service.request("reader", { id: 3, type: "cancel" })
-		reject(new SpeechTextError("Cannot pronounce"))
+		failure.reject(new SpeechTextError("Cannot pronounce"))
 		expect(await pending).toMatchObject({ ok: false, code: "cancelled" })
 		expect(calls).toBe(1)
 	} finally {

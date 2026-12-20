@@ -13,7 +13,7 @@ ort.env.wasm.proxy = false
 
 let session: ort.InferenceSession | undefined
 let busy = false
-self.onmessage = async ({ data }: MessageEvent<unknown>) => {
+async function onDecoderMessage({ data }: MessageEvent<unknown>) {
 	if (!isDecoderRequest(data)) return
 	const { id } = data
 	if (busy) {
@@ -41,10 +41,15 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 		} else {
 			if (!session) throw new Error("Vocoder is not loaded")
 			const [batch, channels, frames] = data.dims
+			const inputName = session.inputNames[0]
+			const outputName = session.outputNames[0]
+			if (!inputName || !outputName) throw new Error("Vocoder session has no input or output")
 			const result = await session.run({
-				[session.inputNames[0]!]: new ort.Tensor("float32", data.latent, [batch, channels, frames]),
+				[inputName]: new ort.Tensor("float32", data.latent, [batch, channels, frames]),
 			})
-			const pcm = Float32Array.from(result[session.outputNames[0]!]!.data as Float32Array)
+			const output = result[outputName]
+			if (!output) throw new Error("Vocoder returned no audio")
+			const pcm = Float32Array.from(output.data as Float32Array)
 			self.postMessage({ id, ok: true, type: "decode", pcm } satisfies DecoderResponse, [pcm.buffer])
 		}
 	} catch (error) {
@@ -57,3 +62,7 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 		busy = false
 	}
 }
+
+self.addEventListener("message", (event) => {
+	void onDecoderMessage(event)
+})

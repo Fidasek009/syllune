@@ -53,7 +53,7 @@ try {
 	const view = new Bun.WebView({ backend: { type: "chrome", url: "ws://127.0.0.1:" + port + path } })
 	closeView = () => view.close()
 	let sequence = 0
-	const scriptErrors: unknown[] = []
+	const scriptErrors: Array<unknown> = []
 	const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
 	view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
 		const m = JSON.parse(event.data.message)
@@ -120,7 +120,7 @@ try {
 		.trim()
 		.split("\n")
 	assert(windowIds.length === 1 && /^\d+$/u.test(windowIds[0]!), "Cannot identify the fixture's native window")
-	await $`${xdo} windowfocus --sync ${windowIds[0]!}`.quiet()
+	await $`${xdo} windowfocus --sync ${windowIds[0]}`.quiet()
 	const visibleWindows = async () =>
 		(await $`${xdo} search --onlyvisible --pid ${chrome.pid}`.text()).trim().split("\n")
 	const beforeMenu = new Set(await visibleWindows())

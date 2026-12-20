@@ -6,6 +6,8 @@ import { isSpeechHostReply, speechHostDispatcher } from "../src/speech/host-prot
 import { type SpeechPort, SpeechPortRegistry } from "../src/speech/port-registry.ts"
 import { SpeechService } from "../src/speech/service.ts"
 
+const inactive = () => {}
+
 test("host replies require a boolean result", () => {
 	expect(isSpeechHostReply({ ok: true })).toBe(true)
 	expect(isSpeechHostReply({ ok: false })).toBe(true)
@@ -14,7 +16,7 @@ test("host replies require a boolean result", () => {
 })
 
 test("host dispatch validates payloads before invoking the registered handler", async () => {
-	const deleted: string[] = []
+	const deleted: Array<string> = []
 	const dispatch = speechHostDispatcher({
 		"installed-voices": () => ["cs_CZ-jirka-medium"],
 		"speech-voice-deleted": ({ id }) => {
@@ -31,9 +33,9 @@ test("host dispatch validates payloads before invoking the registered handler", 
 })
 
 function port() {
-	let receive: (request: unknown) => void = () => {}
-	let closed: () => void = () => {}
-	const replies: SpeechResponse[] = []
+	let receive: (request: unknown) => void = inactive
+	let closed: () => void = inactive
+	const replies: Array<SpeechResponse> = []
 	let disconnected = false
 	const connection: SpeechPort = {
 		onMessage: {
@@ -74,7 +76,7 @@ function service() {
 		load: async () => {
 			loads++
 		},
-		synthesize: async () => ({ pcm: Float32Array.of(0.1), sampleRate: 22050, words: [] }),
+		synthesize: async () => ({ pcm: Float32Array.of(0.1), sampleRate: 22_050, words: [] }),
 		cancelQueued() {},
 		clearClips() {
 			cleared++
@@ -112,7 +114,7 @@ test("shared port routing rejects malformed requests and releases each connected
 	await Bun.sleep(0)
 	expect(p.replies).toEqual([{ id: 1, ok: true, diagnostics: {} }])
 	expect(f.loads).toBe(1)
-	p.receive({ id: 2, type: "synthesize", text: "hello", speed: NaN })
+	p.receive({ id: 2, type: "synthesize", text: "hello", speed: Number.NaN })
 	expect(p.disconnected).toBe(true)
 	p.close()
 	expect(disconnected).toBe(1)

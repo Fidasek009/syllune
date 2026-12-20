@@ -12,7 +12,7 @@ const gpuFallbackReasons = [
 ] as const
 export type GpuFallbackReason = (typeof gpuFallbackReasons)[number]
 
-export interface SpeechDiagnostics extends WorkerTimings {
+export type SpeechDiagnostics = {
 	backend?: "cpu" | "gpu"
 	voice?: string
 	modelReadMs?: number
@@ -21,14 +21,14 @@ export interface SpeechDiagnostics extends WorkerTimings {
 	reusedSession?: boolean
 	modelReusedOnFallback?: boolean
 	gpuFallbackReason?: GpuFallbackReason
-}
+} & WorkerTimings
 
-export interface SpeechPerformance extends SpeechDiagnostics {
+export type SpeechPerformance = {
 	timeToFirstBufferMs: number
 	/** Native `playing` event readiness; not a hardware speaker-loopback measurement. */
 	timeToFirstAudioMs?: number
 	recordedAt: string
-}
+} & SpeechDiagnostics
 
 const engineDurations = ["modelReadMs", "loadMs", "synthesisMs"] as const
 const voiceIds = new Set(catalog.voices.map((voice) => voice.id))
@@ -60,7 +60,7 @@ export function firstBufferPerformance(
 	diagnostics: unknown,
 	timeToFirstBufferMs: number,
 ): SpeechPerformance | undefined {
-	if (!isElapsed(timeToFirstBufferMs)) return
+	if (!isElapsed(timeToFirstBufferMs)) return undefined
 	return { ...speechDiagnostics(diagnostics), timeToFirstBufferMs, recordedAt: new Date().toISOString() }
 }
 
@@ -70,6 +70,6 @@ export function firstAudioPerformance(
 	timeToFirstAudioMs: number,
 ): SpeechPerformance | undefined {
 	const record = firstBufferPerformance(diagnostics, timeToFirstBufferMs)
-	if (!record || !isElapsed(timeToFirstAudioMs) || timeToFirstAudioMs < timeToFirstBufferMs) return
+	if (!record || !isElapsed(timeToFirstAudioMs) || timeToFirstAudioMs < timeToFirstBufferMs) return undefined
 	return { ...record, timeToFirstAudioMs }
 }

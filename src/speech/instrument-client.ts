@@ -21,16 +21,24 @@ export function instrumentInWorker(
 		}
 		const abort = () => finish(signal.reason ?? new DOMException("Download cancelled", "AbortError"))
 		signal.addEventListener("abort", abort, { once: true })
-		worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-			if (!data || typeof data !== "object" || !("ok" in data))
-				return finish(new Error("Invalid voice preparation response"))
-			if (data.ok === true && "model" in data && data.model instanceof ArrayBuffer) return finish(undefined, data.model)
+		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+			if (data === null || typeof data !== "object" || !("ok" in data)) {
+				finish(new Error("Invalid voice preparation response"))
+				return
+			}
+			if (data.ok === true && "model" in data && data.model instanceof ArrayBuffer) {
+				finish(undefined, data.model)
+				return
+			}
 			const message = "error" in data && typeof data.error === "string" ? data.error : preparationFailed
 			finish(new Error(message))
+		})
+		worker.addEventListener("error", () => finish(new Error(preparationFailed)))
+		worker.addEventListener("messageerror", () => finish(new Error(preparationFailed)))
+		if (signal.aborted) {
+			abort()
+			return
 		}
-		worker.onerror = () => finish(new Error(preparationFailed))
-		worker.onmessageerror = () => finish(new Error(preparationFailed))
-		if (signal.aborted) return abort()
 		try {
 			worker.postMessage(model, [model])
 		} catch (error) {

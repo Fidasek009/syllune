@@ -1,9 +1,11 @@
+import { join } from "node:path"
+
 // Maintainer action only. Pins metadata/config hashes; never downloads model weights or samples.
 const revision = "5041a7a49ae5b3a0f30e6837769eb03fdbb231bd"
 const repository = "https://huggingface.co/rhasspy/piper-voices"
 const base = `${repository}/resolve/${revision}`
 
-interface UpstreamVoice {
+type UpstreamVoice = {
 	key: string
 	name: string
 	quality: string
@@ -11,13 +13,13 @@ interface UpstreamVoice {
 	language: { code: string; name_english: string; country_english: string; name_native: string }
 }
 
-interface TreeFile {
+type TreeFile = {
 	path: string
 	size: number
 	lfs?: { oid?: string }
 }
 
-interface VoiceRecord {
+type VoiceRecord = {
 	id: string
 	name: string
 	language: string
@@ -43,17 +45,17 @@ let next = `https://huggingface.co/api/models/rhasspy/piper-voices/tree/${revisi
 while (next) {
 	const response = await fetch(next)
 	if (!response.ok) throw new Error("Cannot read pinned model file metadata")
-	for (const file of (await response.json()) as TreeFile[]) files.set(file.path, file)
+	for (const file of (await response.json()) as Array<TreeFile>) files.set(file.path, file)
 	next = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1] ?? ""
 }
 const queue = Object.values(catalog)
-const result: VoiceRecord[] = []
+const result: Array<VoiceRecord> = []
 await Promise.all(
 	Array.from({ length: 8 }, async () => {
 		for (;;) {
 			const voice = queue.shift()
 			if (!voice) return
-			const path = Object.keys(voice.files).find((path) => path.endsWith(".onnx"))!
+			const path = Object.keys(voice.files).find((filePath) => filePath.endsWith(".onnx"))!
 			const file = files.get(path)
 			if (!file?.lfs?.oid || !/^[a-f0-9]{64}$/.test(file.lfs.oid)) throw new Error(`Missing SHA-256: ${path}`)
 			const configResponse = await fetch(`${base}/${path}.json`)
@@ -83,7 +85,10 @@ await Promise.all(
 result.sort(
 	(a, b) => a.locale.localeCompare(b.locale) || a.name.localeCompare(b.name) || a.quality.localeCompare(b.quality),
 )
-await Bun.write("src/speech/voices.json", JSON.stringify({ revision, voices: result }, null, "\t") + "\n")
+await Bun.write(
+	join(import.meta.dir, "..", "src", "speech", "voices.json"),
+	JSON.stringify({ revision, voices: result }, null, "\t") + "\n",
+)
 console.log(
 	`Pinned ${result.length} models, ${new Set(result.map((v) => v.locale)).size} locales, ${result.filter((v) => v.unsupported).length} unsupported phonemizers; no models or previews downloaded.`,
 )
