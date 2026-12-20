@@ -7,7 +7,15 @@ export const projectRoot = Bun.fileURLToPath(new URL("..", import.meta.url)).rep
 const chromeTestProfileArguments = ["--password-store=basic"] as const
 
 export function assert(condition: unknown, message: string): asserts condition {
-	if (!condition) throw new Error(message)
+	if (
+		condition === undefined ||
+		condition === null ||
+		condition === false ||
+		condition === 0 ||
+		condition === "" ||
+		(typeof condition === "number" && Number.isNaN(condition))
+	)
+		throw new Error(message)
 }
 
 export async function waitFor<T>(read: () => Promise<T>, accept: (value: T) => boolean, seconds = 60): Promise<T> {
@@ -18,7 +26,7 @@ export async function waitFor<T>(read: () => Promise<T>, accept: (value: T) => b
 		if (accept(value)) return value
 		await Bun.sleep(100)
 	} while (performance.now() < deadline)
-	throw new Error(`Condition timed out: ${String(JSON.stringify(value)).slice(0, 600)}`)
+	throw new Error(`Condition timed out: ${(JSON.stringify(value) ?? "undefined").slice(0, 600)}`)
 }
 
 export async function chromeExecutable(): Promise<string | undefined> {
@@ -29,13 +37,14 @@ export async function chromeExecutable(): Promise<string | undefined> {
 			absolute: true,
 		}),
 	)
-	return candidates.sort().at(-1)
+	return candidates.toSorted().at(-1)
 }
 
 export function chromeExtensionId(path: string): string {
-	return [...new Bun.CryptoHasher("sha256").update(path).digest("hex").slice(0, 32)]
-		.map((digit) => String.fromCharCode(97 + parseInt(digit, 16)))
-		.join("")
+	const hex = new Bun.CryptoHasher("sha256").update(path).digest("hex").slice(0, 32)
+	let id = ""
+	for (const digit of hex) id += String.fromCharCode(97 + Number.parseInt(digit, 16))
+	return id
 }
 
 export async function copyProbeExtension(browser: "chrome" | "firefox", destination: string) {
@@ -55,7 +64,7 @@ export async function copyProbeExtension(browser: "chrome" | "firefox", destinat
 const chromeProfiles = new WeakMap<Bun.WebView, string>()
 
 /** Identical isolated Chromium launch policy for product and fixture probes. */
-export async function createChromeProbe(extension: string, extraArguments: string[] = []) {
+export async function createChromeProbe(extension: string, extraArguments: Array<string> = []) {
 	const executable = await chromeExecutable()
 	const directory = `${projectRoot}/.cache/browser-profiles/${crypto.randomUUID()}`
 	await $`mkdir -p ${directory}`.quiet()
@@ -63,7 +72,7 @@ export async function createChromeProbe(extension: string, extraArguments: strin
 		backend: {
 			type: "chrome",
 			url: false,
-			...(executable ? { path: executable } : {}),
+			...(executable ? { path: executable } : undefined),
 			argv: [
 				...chromeTestProfileArguments,
 				`--disable-extensions-except=${extension}`,

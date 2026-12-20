@@ -6,8 +6,8 @@ import { buildVersion } from "./release-version"
 
 // Different checkout AND install/cache paths expose machine-dependent bundle output.
 const version = buildVersion()
-const original = resolve(`.output/read-aloud-${version}-firefox.zip`)
-const sources = resolve(`.output/read-aloud-${version}-sources.zip`)
+const original = resolve(import.meta.dir, `../.output/read-aloud-${version}-firefox.zip`)
+const sources = resolve(import.meta.dir, `../.output/read-aloud-${version}-sources.zip`)
 const manifest = JSON.parse(await Bun.$`unzip -p ${original} manifest.json`.text())
 const temp = await mkdtemp(join(tmpdir(), "read-aloud-review-"))
 const source = join(temp, "source")
@@ -34,13 +34,13 @@ try {
 	const rebuilt = join(source, ".output/firefox-mv3")
 	async function files(directory: string) {
 		return Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: directory, onlyFiles: true, dot: true })).then((paths) =>
-			paths.sort(),
+			paths.toSorted(),
 		)
 	}
 	const expected = await files(extracted)
 	const actual = await files(rebuilt)
 	if (JSON.stringify(expected) !== JSON.stringify(actual)) throw new Error("Reviewer rebuild file list differs")
-	const differences: string[] = []
+	const differences: Array<string> = []
 	for (const file of expected) {
 		const left = new Bun.CryptoHasher("sha256")
 			.update(await Bun.file(join(extracted, file)).arrayBuffer())

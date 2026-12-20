@@ -1,4 +1,4 @@
-import { type StoredVoice, voiceOperation } from "../src/speech/voice-store.ts"
+import { type StoredVoice, voiceOperation } from "@/speech/voice-store.ts"
 
 /** Browser-only fixture access uses the production schema and transaction boundary. */
 export const readStoredVoice = (id: string) =>

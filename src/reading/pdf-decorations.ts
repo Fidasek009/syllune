@@ -3,7 +3,7 @@ import type { PDFPageProxy } from "pdfjs-dist"
 import { concatDocuments, type ReadingDocument, type TextRun } from "./document.ts"
 import { sliceDocument } from "./selection.ts"
 
-interface MarginLine {
+type MarginLine = {
 	from: number
 	to: number
 	text: string
@@ -13,17 +13,22 @@ interface MarginLine {
 	sequenceOnly?: boolean
 }
 
-export interface PdfReadingPage {
+export type PdfReadingPage = {
 	number?: number
 	document: ReadingDocument
-	margins: MarginLine[]
+	margins: Array<MarginLine>
+}
+
+/** pdf.js any[] boundary: numbers only. */
+function finiteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined
 }
 
 function folio(text: string): MarginLine["folio"] {
 	if (/^\d+$/u.test(text)) return { value: Number(text), style: "arabic" }
-	if (!/^(?=[ivxlcdm]+$)m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/u.test(text)) return
+	if (!/^(?=[ivxlcdm]+$)m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/u.test(text)) return undefined
 	const values: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
-	const digits = [...text].map((letter) => values[letter]!)
+	const digits = Array.from({ length: text.length }, (_, index) => values[text[index] ?? ""] ?? 0)
 	return {
 		value: digits.reduce((sum, digit, index) => sum + (digit < (digits[index + 1] ?? 0) ? -digit : digit), 0),
 		style: "roman",
@@ -33,12 +38,12 @@ function folio(text: string): MarginLine["folio"] {
 /** Group spans by physical line so footnote markers do not become page numbers. */
 export function pdfMarginLines(
 	content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>>,
-	runs: readonly (TextRun | undefined)[],
+	runs: ReadonlyArray<TextRun | undefined>,
 	viewport: Pick<ReturnType<PDFPageProxy["getViewport"]>, "rotation" | "scale" | "height" | "convertToViewportPoint">,
-): MarginLine[] {
+): Array<MarginLine> {
 	// Rotation makes these margin checks unreliable.
 	if (viewport.rotation !== 0) return []
-	const lines: {
+	const lines: Array<{
 		from: number
 		to: number
 		text: string
@@ -46,15 +51,30 @@ export function pdfMarginLines(
 		height: number
 		number: { folio: NonNullable<MarginLine["folio"]>; left: number; right: number } | undefined
 		separated: boolean
-	}[] = []
+	}> = []
 	let line: (typeof lines)[number] | undefined
 	let index = 0
 	for (const item of content.items) {
 		if (!("str" in item)) continue
 		const run = runs[index++]
 		if (run && (item.str.trim() || line)) {
-			const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5])
-			if (item.dir === "ttb" || Math.abs(item.transform[1]) > 0.01 || Math.abs(item.transform[2]) > 0.01) {
+			const transform: ReadonlyArray<unknown> = item.transform
+			const skewX = finiteNumber(transform[1])
+			const skewY = finiteNumber(transform[2])
+			const translateX = finiteNumber(transform[4])
+			const translateY = finiteNumber(transform[5])
+			if (skewX === undefined || skewY === undefined || translateX === undefined || translateY === undefined) {
+				if (item.hasEOL) line = undefined
+				continue
+			}
+			const point: ReadonlyArray<unknown> = viewport.convertToViewportPoint(translateX, translateY)
+			const x = finiteNumber(point[0])
+			const y = finiteNumber(point[1])
+			if (x === undefined || y === undefined) {
+				if (item.hasEOL) line = undefined
+				continue
+			}
+			if (item.dir === "ttb" || Math.abs(skewX) > 0.01 || Math.abs(skewY) > 0.01) {
 				return []
 			}
 			if (!line || Math.abs(line.y - y) > 2) {
@@ -82,22 +102,24 @@ export function pdfMarginLines(
 		}
 		if (item.hasEOL) line = undefined
 	}
-	return lines.flatMap((line) => {
-		const y = line.y / viewport.height
+	return lines.flatMap((entry) => {
+		const y = entry.y / viewport.height
 		if (y < 0 || y > 1 || (y > 0.18 && y < 0.82)) return []
 		// A repeated body line below a heading is not a running header.
-		if (y <= 0.18 && lines.some((other) => other.y < line.y - 2)) return []
+		if (y <= 0.18 && lines.some((other) => other.y < entry.y - 2)) return []
 		// Body lines, captions and footnotes normally have another line close by.
-		const adjacent = lines.some((other) => other !== line && Math.abs(other.y - line.y) < Math.max(12, line.height * 2))
-		if (adjacent && !(line.separated && line.number)) return []
+		const adjacent = lines.some(
+			(other) => other !== entry && Math.abs(other.y - entry.y) < Math.max(12, entry.height * 2),
+		)
+		if (adjacent && !(entry.separated && entry.number)) return []
 		return [
 			{
-				from: line.from,
-				to: line.to,
-				text: line.text.trim(),
+				from: entry.from,
+				to: entry.to,
+				text: entry.text.trim(),
 				y,
 				edge: y <= 0.18 ? "top" : "bottom",
-				folio: line.separated ? line.number?.folio : undefined,
+				folio: entry.separated ? entry.number?.folio : undefined,
 				sequenceOnly: adjacent,
 			},
 		]
@@ -105,17 +127,17 @@ export function pdfMarginLines(
 }
 
 function lineKey(line: MarginLine) {
-	return `${line.edge}:${line.text.replace(/\s+/gu, " ").toLowerCase()}`
+	return `${line.edge}:${line.text.replaceAll(/\s+/gu, " ").toLowerCase()}`
 }
 
 /** Filtering never changes the raw page documents used for explicit selections. */
 export function pdfReadingDocument(
-	pages: readonly PdfReadingPage[],
+	pages: ReadonlyArray<PdfReadingPage>,
 	startPage = 0,
 	startOffset = 0,
 	endPage = pages.length,
 ): ReadingDocument {
-	const matches = new Map<string, { page: number; line: MarginLine }[]>()
+	const matches = new Map<string, Array<{ page: number; line: MarginLine }>>()
 	for (const [page, { margins }] of pages.entries()) {
 		for (const line of margins) {
 			const key = lineKey(line)
@@ -124,9 +146,11 @@ export function pdfReadingDocument(
 			matches.set(key, group)
 		}
 	}
-	const parts: ReadingDocument[] = []
+	const parts: Array<ReadingDocument> = []
 	for (let page = startPage; page < endPage; page++) {
-		const { document, margins } = pages[page]!
+		const currentPage = pages[page]
+		if (!currentPage) continue
+		const { document, margins } = currentPage
 		let cursor = page === startPage ? startOffset : 0
 		for (const line of margins) {
 			const pageNumber =
@@ -148,7 +172,7 @@ export function pdfReadingDocument(
 								other.edge === line.edge &&
 								Math.abs(other.y - line.y) <= 0.015 &&
 								other.folio?.style === number.style &&
-								other.folio.value - (candidate.number ?? index) === number.value - (pages[page]!.number ?? page),
+								other.folio.value - (candidate.number ?? index) === number.value - (currentPage.number ?? page),
 						),
 					).length
 				: 0

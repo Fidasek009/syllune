@@ -1,9 +1,10 @@
+import type { SpeechClip, SpeechRequest, SpeechResponse } from "./protocol.ts"
+
 import { type SpeechDiagnostics, speechDiagnostics } from "./diagnostics.ts"
 import { speechFailure, speechFailureCode } from "./errors.ts"
-import { type SpeechClip, type SpeechRequest, type SpeechResponse } from "./protocol.ts"
 import { synthesizeWithRecovery } from "./recovery.ts"
 
-interface SpeechBackend {
+type SpeechBackend = {
 	diagnostics: SpeechDiagnostics
 	load(voice: string): Promise<void>
 	synthesize(text: string, speed: number): Promise<SpeechClip>

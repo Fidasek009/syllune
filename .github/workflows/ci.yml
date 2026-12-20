@@ -27,6 +27,7 @@ jobs:
         run: bun run check:licenses
       - run: bun run typecheck
       - run: bun run format:check
+      - run: bun run lint
       - run: bun run test
       - name: Validate Firefox listing and license metadata
         run: bun scripts/firefox-metadata.ts

@@ -1,7 +1,6 @@
+import { isReaderRequest, isReaderResponse } from "@/reading/host.ts"
+import { readerSize, shouldScrollToWord } from "@/reading/layout.ts"
 import { expect, test } from "bun:test"
-
-import { isReaderRequest, isReaderResponse } from "../src/reading/host.ts"
-import { readerSize, shouldScrollToWord } from "../src/reading/layout.ts"
 
 test("reader replies must match the requested command on both reading surfaces", () => {
 	expect(isReaderResponse({ command: "document" }, { text: "selected text" })).toBe(true)

@@ -1,7 +1,5 @@
+import type { ReaderHost } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
-
-import type {} from "../src/reading/bridge.ts"
-import type { ReaderHost } from "../src/reading/host.ts"
 
 import { pageScript } from "./page-script.ts"
 
@@ -55,10 +53,12 @@ async function checkPdfSelectionInBrowser() {
 	}
 
 	const frame = element<HTMLIFrameElement>("iframe")
-	const frameWindow = frame.contentWindow as ProbeWindow | null
+	const frameWindow: ProbeWindow | null = frame.contentWindow
 	if (!frameWindow) throw Error("PDF player window is unavailable")
 	if (frameWindow.location.href !== frame.src || frame.contentDocument?.readyState !== "complete")
-		await new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }))
+		await new Promise<void>((resolve) => {
+			frame.addEventListener("load", () => resolve(), { once: true })
+		})
 	let session = new URL(frame.src).hash.slice(1)
 	const invalid = await host({ session, command: "highlight", start: 2, end: 1 })
 	if (!("error" in invalid)) throw Error("PDF reader accepted an invalid highlight")
@@ -97,15 +97,19 @@ async function checkPdfSelectionInBrowser() {
 	const abstractPage = element<HTMLElement>(".pdf-page:nth-child(6)")
 	abstractPage.scrollIntoView()
 	let first: Text | undefined, last: Text | undefined
-	const lazyDeadline = performance.now() + 10000
+	const lazyDeadline = performance.now() + 10_000
 	do {
-		const walker = document.createTreeWalker(abstractPage.querySelector(".textLayer")!, NodeFilter.SHOW_TEXT)
+		const textLayer = abstractPage.querySelector(".textLayer")
+		if (!textLayer) throw Error("The abstract text layer did not render")
+		const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT)
 		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
 			if (node instanceof Text && node.data.includes("Their day-to-day")) first = node
 			if (node instanceof Text && node.data.includes("disconnection of analysis")) last = node
 		}
 		if (first && last) break
-		await new Promise<void>((resolve) => setTimeout(resolve, 25))
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	} while (performance.now() < lazyDeadline)
 	if (!first || !last) throw Error("Visible abstract text layer did not render")
 	const freshRange = document.createRange()
@@ -146,7 +150,7 @@ async function checkPdfSelectionInBrowser() {
 			range.endContainer.parentElement?.closest(".pdf-page")
 		// A cross-page selection includes raw headers and footers omitted from article mode.
 		// Hyphenation and layout spacing have separate exact assertions below.
-		const printed = range.toString().replace(/[-\u2010\u2011\u00ad\s]/gu, "")
+		const printed = range.toString().replaceAll(/[-\u2010\u2011\u00ad\s]/gu, "")
 		pageSelection().removeAllRanges()
 		pageSelection().addRange(range)
 		if (fromPlay) await host({ session, command: "selection" })
@@ -161,14 +165,12 @@ async function checkPdfSelectionInBrowser() {
 		}
 		const actual = await documentText()
 		// Lazy page joins can differ in whitespace after a leading margin line is removed.
-		if (
-			continuous
-				? actual.replace(/\s+/gu, " ").trim() !== full.slice(from).replace(/\s+/gu, " ").trim()
-				: crossesPages
-					? actual.replace(/[-\u2010\u2011\u00ad\s]/gu, "") !== printed
-					: actual !== full.slice(from, to)
-		)
-			throw Error("PDF selection lost text, layout separators, or its reading scope")
+		let mismatch: boolean
+		if (continuous)
+			mismatch = actual.replaceAll(/\s+/gu, " ").trim() !== full.slice(from).replaceAll(/\s+/gu, " ").trim()
+		else if (crossesPages) mismatch = actual.replaceAll(/[-\u2010\u2011\u00ad\s]/gu, "") !== printed
+		else mismatch = actual !== full.slice(from, to)
+		if (mismatch) throw Error("PDF selection lost text, layout separators, or its reading scope")
 		return actual
 	}
 	for (const fromPlay of [false, true]) {
@@ -185,7 +187,7 @@ async function checkPdfSelectionInBrowser() {
 		await read("article")
 		await host({ session, command: "highlight", start: from, end: from + word.length })
 		const range = highlightRange()
-		if (range.getClientRects().length < 2 || range.toString().replace(/[-\s]/gu, "") !== word)
+		if (range.getClientRects().length < 2 || range.toString().replaceAll(/[-\s]/gu, "") !== word)
 			throw Error("Reported split word does not map across both lines: " + word)
 	}
 	await select(start, end)
@@ -251,10 +253,10 @@ async function checkPdfSelectionInBrowser() {
 	}
 	if (
 		!("text" in continued) ||
-		continued.text?.replace(/\s+/gu, " ").trim() !==
+		continued.text?.replaceAll(/\s+/gu, " ").trim() !==
 			full
 				.slice(anchor + lastBody.data.length)
-				.replace(/\s+/gu, " ")
+				.replaceAll(/\s+/gu, " ")
 				.trim()
 	)
 		throw Error("Continuation did not use preceding pages to filter the final running headers")
@@ -263,7 +265,7 @@ async function checkPdfSelectionInBrowser() {
 	if (joined < 0) throw Error("PDF line-end hyphenation was not joined")
 	await host({ session, command: "highlight", start: joined, end: joined + "infrastructure".length })
 	const joinedRange = highlightRange()
-	if (joinedRange.toString().replace(/[-\s]/gu, "") !== "infrastructure" || joinedRange.getClientRects().length < 2)
+	if (joinedRange.toString().replaceAll(/[-\s]/gu, "") !== "infrastructure" || joinedRange.getClientRects().length < 2)
 		throw Error("Joined PDF word no longer highlights both printed fragments")
 	const compoundText = full.match(/pre-exascale/iu)?.[0] ?? ""
 	const compound = compoundText ? full.indexOf(compoundText) : -1
@@ -289,7 +291,9 @@ async function checkPdfSelectionInBrowser() {
 	)
 	const deadline = performance.now() + 5000
 	while (!document.querySelector("iframe") && performance.now() < deadline)
-		await new Promise<void>((resolve) => setTimeout(resolve, 25))
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	if (!document.querySelector("iframe")) throw Error("PDF context-menu command did not reopen the player")
 	if (!restart?.omittedUrl) throw Error("PDF restart test did not exercise missing Tab.url")
 	const oldSession = session
@@ -306,7 +310,9 @@ async function checkPdfSelectionInBrowser() {
 	})
 	const restoreDeadline = performance.now() + 5000
 	while ((await documentText()) !== full && performance.now() < restoreDeadline)
-		await new Promise<void>((resolve) => setTimeout(resolve, 25))
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	if ((await documentText()) !== full) throw Error("PDF context-menu article restart failed")
 	const firstPage = element<HTMLElement>(".pdf-page")
 	const pageTop = firstPage.getBoundingClientRect().top + scrollY
@@ -323,11 +329,15 @@ async function checkPdfSelectionInBrowser() {
 	const preservedSource = await api.tabs.get(sourceId)
 	const sourceTab = { ...preservedSource, id: requiredTabId(preservedSource.id) }
 	try {
-		const loadDeadline = performance.now() + 30000
+		const loadDeadline = performance.now() + 30_000
 		while ((await api.tabs.get(sourceTab.id)).status !== "complete" && performance.now() < loadDeadline)
-			await new Promise<void>((resolve) => setTimeout(resolve, 50))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 50)
+			})
 		// Let the background consume the source tab's initial loading event before mapping it.
-		await new Promise<void>((resolve) => setTimeout(resolve, 500))
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 500)
+		})
 		await navigator.locks.request("read-aloud-pdf-readers", async () => {
 			const previous = await readerMap()
 			await api.storage.session.set({ pdfReaders: { ...previous, [tab.id]: sourceTab.id }, readingTab: tab.id })
@@ -339,7 +349,9 @@ async function checkPdfSelectionInBrowser() {
 		})
 		const reopenDeadline = performance.now() + 5000
 		while (!document.querySelector("iframe") && performance.now() < reopenDeadline)
-			await new Promise<void>((resolve) => setTimeout(resolve, 25))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 25)
+			})
 		if (!document.querySelector("iframe"))
 			throw Error(
 				"Toolbar did not reopen closed PDF controls: " +
@@ -365,10 +377,14 @@ async function checkPdfSelectionInBrowser() {
 	let secondReader: number | undefined
 	let navigatedReader: number | undefined
 	try {
-		const loadDeadline = performance.now() + 30000
+		const loadDeadline = performance.now() + 30_000
 		while ((await api.tabs.get(secondSource.id)).status !== "complete" && performance.now() < loadDeadline)
-			await new Promise<void>((resolve) => setTimeout(resolve, 50))
-		await new Promise<void>((resolve) => setTimeout(resolve, 500))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 50)
+			})
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 500)
+		})
 		const invoke = async () =>
 			record(
 				await api.runtime.sendMessage({
@@ -383,23 +399,23 @@ async function checkPdfSelectionInBrowser() {
 			if (!Array.isArray(trace)) return undefined
 			const entry = trace
 				.map((value: unknown) => record(value))
-				.filter((value) => value.type === "update-tab" && typeof value.url === "string")
-				.at(-1)
+				.findLast((value) => value.type === "update-tab" && typeof value.url === "string")
 			return typeof entry?.url === "string" ? new URL(entry.url) : undefined
 		}
-		const first = await invoke()
-		if (!first?.ok) throw Error("First native PDF read failed: " + JSON.stringify(first))
+		const firstResult = await invoke()
+		if (!firstResult?.ok) throw Error("First native PDF read failed: " + JSON.stringify(firstResult))
 		const readers = await readerMap()
 		const matching = Object.entries(readers).filter(([, source]) => source === secondSource.id)
-		if (matching.length !== 1)
+		const matchingEntry = matching[0]
+		if (matching.length !== 1 || !matchingEntry)
 			throw Error(
 				"First native PDF read did not create one mapped reader: " +
-					JSON.stringify({ first, readers, source: await api.tabs.get(secondSource.id), sourceUrl }),
+					JSON.stringify({ first: firstResult, readers, source: await api.tabs.get(secondSource.id), sourceUrl }),
 			)
-		secondReader = Number(matching[0]![0])
+		secondReader = Number(matchingEntry[0])
 		// The browser never exposes a native-viewer selection's position, so the
 		// reader owns every selection and nothing is staged between tabs.
-		if (navigation(first)?.searchParams.has("selection") ?? true)
+		if (navigation(firstResult)?.searchParams.has("selection") ?? true)
 			throw Error("Native PDF reading staged a selection handoff")
 		const beforeRepeat = await api.tabs.get(secondReader).catch(() => null)
 		const second = await invoke()
@@ -408,17 +424,19 @@ async function checkPdfSelectionInBrowser() {
 		if (navigation(second)) throw Error("Repeated PDF reading navigated its reader again")
 		const updated = await readerMap()
 		const repeated = Object.entries(updated).filter(([, source]) => source === secondSource.id)
-		if (repeated.length !== 1 || Number(repeated[0]![0]) !== secondReader)
+		const repeatedEntry = repeated[0]
+		if (repeated.length !== 1 || !repeatedEntry || Number(repeatedEntry[0]) !== secondReader)
 			throw Error(
 				"Repeated PDF reads created another reader: " +
-					JSON.stringify({ first, second, beforeRepeat, readers, updated }),
+					JSON.stringify({ first: firstResult, second, beforeRepeat, readers, updated }),
 			)
 		for (let attempt = 0; attempt < 8; attempt++) {
 			const before = await api.tabs.get(secondReader).catch(() => null)
 			const result = await invoke()
 			const current = await readerMap()
 			const matches = Object.entries(current).filter(([, source]) => source === secondSource.id)
-			if (!result?.ok || matches.length !== 1 || Number(matches[0]![0]) !== secondReader)
+			const matchEntry = matches[0]
+			if (!result?.ok || matches.length !== 1 || !matchEntry || Number(matchEntry[0]) !== secondReader)
 				throw Error(
 					"PDF reader reuse failed during repetition: " + JSON.stringify({ attempt, result, before, current }),
 				)
@@ -428,25 +446,34 @@ async function checkPdfSelectionInBrowser() {
 			throw Error("Concurrent PDF reads failed: " + JSON.stringify(concurrent))
 		const afterConcurrent = await readerMap()
 		const remaining = Object.entries(afterConcurrent).filter(([, source]) => source === secondSource.id)
-		if (remaining.length !== 1 || Number(remaining[0]![0]) !== secondReader)
+		const remainingEntry = remaining[0]
+		if (remaining.length !== 1 || !remainingEntry || Number(remainingEntry[0]) !== secondReader)
 			throw Error("Concurrent PDF reads lost their reader mapping")
 		// A mapped tab the user has navigated away from belongs to that new page.
 		// Missing tab URLs must not cause us to overwrite it or mistake it for a reader.
 		navigatedReader = secondReader
 		await api.tabs.update(navigatedReader, { url: "about:blank" })
-		const navigationDeadline = performance.now() + 5_000
+		const navigationDeadline = performance.now() + 5000
 		while (
 			(await api.runtime.getContexts({ tabIds: [navigatedReader], frameIds: [0] })).length &&
 			performance.now() < navigationDeadline
 		)
-			await new Promise<void>((resolve) => setTimeout(resolve, 25))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 25)
+			})
 		const replacement = await invoke()
 		const replacementReaders = Object.entries(await readerMap()).filter(([, source]) => source === secondSource.id)
-		if (!replacement.ok || replacementReaders.length !== 1 || Number(replacementReaders[0]![0]) === navigatedReader)
+		const replacementEntry = replacementReaders[0]
+		if (
+			!replacement.ok ||
+			replacementReaders.length !== 1 ||
+			!replacementEntry ||
+			Number(replacementEntry[0]) === navigatedReader
+		)
 			throw Error(
 				"A PDF command reused a tab that had navigated away: " + JSON.stringify({ replacement, replacementReaders }),
 			)
-		secondReader = Number(replacementReaders[0]![0])
+		secondReader = Number(replacementEntry[0])
 	} finally {
 		if (navigatedReader !== undefined) await api.tabs.remove(navigatedReader).catch(() => {})
 		if (secondReader !== undefined) await api.tabs.remove(secondReader).catch(() => {})
@@ -462,7 +489,9 @@ async function checkPdfSelectionInBrowser() {
 		!document.querySelector<HTMLIFrameElement>("iframe")?.contentDocument?.querySelector("#close") &&
 		performance.now() < restoreReaderDeadline
 	)
-		await new Promise<void>((resolve) => setTimeout(resolve, 25))
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	if (!document.querySelector<HTMLIFrameElement>("iframe")?.contentDocument?.querySelector("#close"))
 		throw Error("PDF reader did not restore after the reuse check")
 	return {

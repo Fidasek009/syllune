@@ -13,10 +13,10 @@ export function cancelVoiceDownloads(id: string): void {
 export function voiceDownloadCancellation(id: string, signal: AbortSignal): { signal: AbortSignal; close(): void } {
 	const channel = new BroadcastChannel(channelName)
 	const controller = new AbortController()
-	channel.onmessage = (event: MessageEvent<unknown>) => {
+	channel.addEventListener("message", (event: MessageEvent<unknown>) => {
 		const value = event.data
 		if (
-			value &&
+			value != null &&
 			typeof value === "object" &&
 			"id" in value &&
 			value.id === id &&
@@ -24,6 +24,6 @@ export function voiceDownloadCancellation(id: string, signal: AbortSignal): { si
 			value.cancelDownload === true
 		)
 			controller.abort(new DOMException("Download cancelled because this voice was deleted.", "AbortError"))
-	}
+	})
 	return { signal: AbortSignal.any([signal, controller.signal]), close: () => channel.close() }
 }

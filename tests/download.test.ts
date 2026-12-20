@@ -1,6 +1,5 @@
+import { downloadBytes, DownloadError } from "@/speech/download.ts"
 import { afterAll, expect, test } from "bun:test"
-
-import { downloadBytes, DownloadError } from "../src/speech/download.ts"
 
 let requests = 0
 const server = Bun.serve({
@@ -46,8 +45,18 @@ afterAll(() => server.stop(true))
 const url = (path: string) => new URL(path, server.url).href
 const options = () => ({ signal: new AbortController().signal, bytes: 4, maxBytes: 4, idleTimeoutMs: 250 })
 
+async function downloadError(download: Promise<Uint8Array>): Promise<DownloadError> {
+	try {
+		await download
+	} catch (error) {
+		if (error instanceof DownloadError) return error
+		throw error
+	}
+	throw new Error("Download unexpectedly succeeded")
+}
+
 test("a progressing slow transfer outlives the idle interval and completes intact", async () => {
-	const progress: number[] = []
+	const progress: Array<number> = []
 	const bytes = await downloadBytes(url("/slow"), {
 		...options(),
 		bytes: 6,
@@ -56,15 +65,17 @@ test("a progressing slow transfer outlives the idle interval and completes intac
 	})
 	expect([...bytes]).toEqual([1, 2, 3, 4, 5, 6])
 	expect(progress.at(-1)).toBe(6)
-	expect(progress.every((value, index) => index === 0 || value > progress[index - 1]!)).toBe(true)
+	expect(
+		progress.every((value, index) => {
+			const previous = progress[index - 1]
+			return index === 0 || (previous !== undefined && value > previous)
+		}),
+	).toBe(true)
 })
 
 test("stalled response headers and a stalled body fail with an actionable timeout", async () => {
 	for (const path of ["/headers", "/stall"]) {
-		const error = await downloadBytes(url(path), { ...options(), idleTimeoutMs: 60 }).then(
-			() => null,
-			(error) => error,
-		)
+		const error = await downloadError(downloadBytes(url(path), { ...options(), idleTimeoutMs: 60 }))
 		expect(error).toBeInstanceOf(DownloadError)
 		expect(error.kind).toBe("stalled")
 		expect(error.message).toContain("connection")
@@ -88,16 +99,12 @@ test("incomplete, oversized, and unavailable files never pass as successful down
 		["/large", "size"],
 		["/unavailable", "server"],
 	] as const) {
-		const error = await downloadBytes(url(path), options()).then(
-			() => null,
-			(error) => error,
-		)
+		const error = await downloadError(downloadBytes(url(path), options()))
 		expect(error).toBeInstanceOf(DownloadError)
 		expect(error.kind).toBe(kind)
 	}
-	const bounded = await downloadBytes(url("/large"), { signal: new AbortController().signal, maxBytes: 8 }).then(
-		() => null,
-		(error) => error,
+	const bounded = await downloadError(
+		downloadBytes(url("/large"), { signal: new AbortController().signal, maxBytes: 8 }),
 	)
 	expect(bounded.kind).toBe("size")
 })

@@ -4,9 +4,9 @@
 	"private": true,
 	"type": "module",
 	"license": "MIT",
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.5.0",
 	"engines": {
-		"bun": ">=1.4.4"
+		"bun": ">=1.5.0"
 	},
 	"scripts": {
 		"dev": "bun --bun run wxt --mv3",
@@ -30,6 +30,8 @@
 		"probe:continuous": "bun scripts/probe-continuous-reading.ts",
 		"probe:previews": "bun scripts/probe-previews.ts",
 		"probe:pdf:speech": "PDF_CHECK_SPEECH=1 bun scripts/probe-pdf.ts",
+		"lint": "bun lint .",
+		"lint:fix": "bun lint --fix .",
 		"lint:workflows": "bun scripts/lint-workflows.ts",
 		"check:source-rebuild": "bun scripts/check-source-rebuild.ts",
 		"assets:store": "bun scripts/generate-store-assets.ts",
@@ -42,8 +44,10 @@
 		"previews:package": "bun scripts/package-voice-previews.ts"
 	},
 	"devDependencies": {
-		"@types/bun": "1.4.4",
+		"@nkzw/oxlint-config": "4.2.1",
+		"@types/bun": "1.5.0",
 		"@webgpu/types": "0.1.74",
+		"eslint-plugin-no-only-tests": "3.4.0",
 		"protobufjs": "8.8.1",
 		"typescript": "7.0.2",
 		"web-ext": "10.10.0",

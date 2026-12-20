@@ -1,11 +1,10 @@
+import { speechDataFetch } from "@/speech/data-fetch"
 import { createEspeak } from "@spelling-creator/spellophone/browser"
 import { expect, test } from "bun:test"
 
-import { speechDataFetch } from "../src/speech/data-fetch"
-
 test("English and Czech phonemization work when only the renamed inventory is served", async () => {
 	const upstream = new URL("../node_modules/@spelling-creator/spellophone/", import.meta.url)
-	const requests: string[] = []
+	const requests: Array<string> = []
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -30,9 +29,9 @@ test("English and Czech phonemization work when only the renamed inventory is se
 		for (const [voice, text] of [
 			["en-us", "Read this page aloud."],
 			["cs", "Přečti tuto stránku nahlas."],
-		]) {
-			await engine.loadVoice(voice!)
-			const result = engine.synthesize(text!)
+		] as const) {
+			await engine.loadVoice(voice)
+			const result = engine.synthesize(text)
 			expect(result.events.some((event) => event.type === "phoneme")).toBe(true)
 		}
 		expect(requests).toContain("data-index.json")

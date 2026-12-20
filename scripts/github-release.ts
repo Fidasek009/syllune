@@ -5,19 +5,19 @@ import { basename, join } from "node:path"
 import { assertLicenseMaterials } from "./check-licenses"
 import { versionFromTag } from "./release-version"
 
-interface Result {
+type Result = {
 	exitCode: number
 	stdout: string
 }
-type Run = (args: string[]) => Promise<Result>
+type Run = (args: Array<string>) => Promise<Result>
 const runGh: Run = async (args) => {
 	const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "inherit" })
 	const stdout = await new Response(child.stdout).text()
 	return { exitCode: await child.exited, stdout }
 }
 
-export async function publishRelease(tag: string, files: string[], run: Run = runGh) {
-	async function checked(args: string[]) {
+export async function publishRelease(tag: string, files: Array<string>, run: Run = runGh) {
+	async function checked(args: Array<string>) {
 		const result = await run(args)
 		if (result.exitCode !== 0) throw new Error(`GitHub release command failed: ${args.slice(0, 2).join(" ")}`)
 		return result.stdout
@@ -29,7 +29,7 @@ export async function publishRelease(tag: string, files: string[], run: Run = ru
 		await checked(["release", "create", tag, "--draft", "--verify-tag", "--generate-notes"])
 		json = await checked(["release", "view", tag, "--json", "isDraft,assets"])
 	}
-	const release = JSON.parse(json) as { isDraft: boolean; assets: { name: string }[] }
+	const release = JSON.parse(json) as { isDraft: boolean; assets: Array<{ name: string }> }
 	if (release.isDraft) {
 		await checked(["release", "upload", tag, ...files, "--clobber"])
 		await checked(["release", "edit", tag, "--draft=false", "--latest"])
@@ -60,12 +60,13 @@ if (import.meta.main) {
 	const tag = process.env.RELEASE_TAG
 	if (!tag) throw new Error("RELEASE_TAG is required")
 	const version = versionFromTag(tag)
-	const zips = (await Array.fromAsync(new Bun.Glob("*.zip").scan({ cwd: "artifacts" })))
-		.sort()
-		.map((file) => `artifacts/${file}`)
+	const artifactsDir = join(import.meta.dir, "..", "artifacts")
+	const zips = (await Array.fromAsync(new Bun.Glob("*.zip").scan({ cwd: artifactsDir })))
+		.toSorted()
+		.map((file) => join(artifactsDir, file))
 	const expected = ["chrome", "firefox", "sources", "store-assets"]
-		.map((kind) => `artifacts/read-aloud-${version}-${kind}.zip`)
-		.sort()
+		.map((kind) => join(artifactsDir, `read-aloud-${version}-${kind}.zip`))
+		.toSorted()
 	if (JSON.stringify(zips) !== JSON.stringify(expected))
 		throw new Error("Release artifacts do not match the tag version")
 	const sums = await Promise.all(
@@ -74,6 +75,7 @@ if (import.meta.main) {
 				`${new Bun.CryptoHasher("sha256").update(await Bun.file(file).arrayBuffer()).digest("hex")}  ${basename(file)}`,
 		),
 	)
-	await Bun.write("artifacts/SHA256SUMS", `${sums.join("\n")}\n`)
-	await publishRelease(tag, [...zips, "artifacts/SHA256SUMS"])
+	const sumsPath = join(artifactsDir, "SHA256SUMS")
+	await Bun.write(sumsPath, `${sums.join("\n")}\n`)
+	await publishRelease(tag, [...zips, sumsPath])
 }

@@ -1,10 +1,9 @@
+import { speechWav } from "@/playback/wav.ts"
+import { getVoice } from "@/speech/catalog.ts"
+import { SpeechEngine } from "@/speech/engine.ts"
+import { instrumentModel } from "@/speech/instrument.ts"
+import { validateConfig } from "@/speech/voice-config.ts"
 import { browser } from "wxt/browser"
-
-import { speechWav } from "../src/playback/wav.ts"
-import { getVoice } from "../src/speech/catalog.ts"
-import { SpeechEngine } from "../src/speech/engine.ts"
-import { instrumentModel } from "../src/speech/instrument.ts"
-import { validateConfig } from "../src/speech/voice-config.ts"
 
 /** Maintainer-only rendering in an isolated extension, using the real CPU worker. */
 export async function renderVoicePreview(base: string, id: string, text: string) {
@@ -18,7 +17,9 @@ export async function renderVoicePreview(base: string, id: string, text: string)
 		return bytes
 	}
 	const model = instrumentModel(await verified("model", voice.sha256)).buffer
-	const config = validateConfig(JSON.parse(new TextDecoder().decode(await verified("config", voice.configHash))))
+	const parsedConfig: unknown = JSON.parse(new TextDecoder().decode(await verified("config", voice.configHash)))
+	validateConfig(parsedConfig)
+	const config = parsedConfig
 	const engine = new SpeechEngine({
 		readVoice: async () => ({ model, config }),
 		createWorker: () => new Worker(browser.runtime.getURL("/runtime/cpu/speech.js"), { type: "module" }),

@@ -1,5 +1,5 @@
 /** Only browser-supplied MessageSender fields belong in this check, never message payload fields. */
-interface ExtensionSender {
+type ExtensionSender = {
 	id?: string
 	url?: string
 	tab?: unknown
@@ -9,7 +9,7 @@ export function isExtensionPageSender(
 	sender: ExtensionSender | undefined,
 	extensionId: string,
 	extensionRoot: string,
-	paths: readonly string[],
+	paths: ReadonlyArray<string>,
 ): boolean {
 	if (sender?.id !== extensionId || !sender.url) return false
 	try {

@@ -1,6 +1,5 @@
+import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "@/reading/pdf-links.ts"
 import { expect, test } from "bun:test"
-
-import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "../src/reading/pdf-links.ts"
 
 const rect = [10, 20, 110, 30]
 
@@ -19,21 +18,21 @@ test("PDF link annotations require a rectangle and a usable target", () => {
 })
 
 test("wrapped PDF links use one hotspot per quadrilateral", () => {
-	const rect = [0, 0, 200, 40] as const
-	expect(linkRects({ rect, quadPoints: new Float32Array([0, 40, 100, 40, 0, 30, 100, 30]) })).toEqual([
+	const wrappedRect = [0, 0, 200, 40] as const
+	expect(linkRects({ rect: wrappedRect, quadPoints: new Float32Array([0, 40, 100, 40, 0, 30, 100, 30]) })).toEqual([
 		[0, 30, 100, 40],
 	])
 	expect(
 		linkRects({
-			rect,
+			rect: wrappedRect,
 			quadPoints: new Float32Array([0, 40, 100, 40, 0, 30, 100, 30, 0, 20, 50, 20, 0, 10, 50, 10]),
 		}),
 	).toEqual([
 		[0, 30, 100, 40],
 		[0, 10, 50, 20],
 	])
-	expect(linkRects({ rect })).toEqual([rect])
-	expect(linkRects({ rect, quadPoints: [0, 40, 100] })).toEqual([rect])
+	expect(linkRects({ rect: wrappedRect })).toEqual([wrappedRect])
+	expect(linkRects({ rect: wrappedRect, quadPoints: [0, 40, 100] })).toEqual([wrappedRect])
 })
 
 test("external PDF links open only through browser-safe protocols", () => {

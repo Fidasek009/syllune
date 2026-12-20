@@ -16,7 +16,8 @@ declare const SPEECH_BACKEND: "wasm" | "webgpu"
 const base = new URL("../", self.location.href)
 ort.env.wasm.wasmPaths = new URL(`ort/${SPEECH_BACKEND}/`, base).href
 const cores = navigator.hardwareConcurrency || 1
-const threads = self.crossOriginIsolated ? Math.max(1, Math.min(4, cores)) : 1
+const MAX_WASM_THREADS = 4
+const threads = self.crossOriginIsolated ? Math.max(1, Math.min(MAX_WASM_THREADS, cores)) : 1
 ort.env.wasm.numThreads = threads
 ort.env.wasm.proxy = false
 // Without cross-origin isolation there is one WebAssembly thread to spend, so
@@ -24,15 +25,16 @@ ort.env.wasm.proxy = false
 const parallelDecode = SPEECH_BACKEND === "wasm" && threads < 2 && cores >= 2
 const decoderCount = parallelDecode ? Math.min(4, Math.max(2, cores - 1)) : 0
 const hop = 256
+const SPLIT_WINDOW_FRAMES = 24
 
-interface Decoder {
+type Decoder = {
 	ready: Promise<void>
-	send(message: DecoderRequest, transfer?: Transferable[]): Promise<DecoderResponse>
+	send(message: DecoderRequest, transfer?: Array<Transferable>): Promise<DecoderResponse>
 	terminate(): void
 }
 
 let session: ort.InferenceSession | undefined
-let decoders: Decoder[] | undefined
+let decoders: Array<Decoder> | undefined
 let latentName: string | undefined
 let phonemizer: Awaited<ReturnType<typeof createEspeak>> | undefined
 let voiceId: string | undefined
@@ -42,7 +44,7 @@ let fallbackModel: ArrayBuffer | undefined
 let config: VoiceConfig | undefined
 let busy = false
 
-function createDecoders(model: ArrayBuffer, count: number): Decoder[] {
+function createDecoders(model: ArrayBuffer, count: number): Array<Decoder> {
 	return Array.from({ length: count }, () => {
 		const worker = new Worker(new URL("decoder.js", self.location.href), { type: "module" })
 		let sequence = 0
@@ -52,25 +54,31 @@ function createDecoders(model: ArrayBuffer, count: number): Decoder[] {
 		})
 		// A rejection here is observed by the first decode that awaits it.
 		ready.catch(() => {})
-		const send = (message: DecoderRequest, transfer: Transferable[] = []) =>
+		const pending = new Map<number, { resolve: (response: DecoderResponse) => void; reject: (error: Error) => void }>()
+		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+			if (!isDecoderResponse(data)) return
+			const waiter = pending.get(data.id)
+			if (!waiter) return
+			pending.delete(data.id)
+			if (!data.ok) {
+				const error = new Error(data.error)
+				settle?.reject(error)
+				waiter.reject(error)
+				return
+			}
+			if (data.type === "load") settle?.resolve()
+			waiter.resolve(data)
+		})
+		worker.addEventListener("error", (event) => {
+			const error = new Error(event.message || "Vocoder worker stopped")
+			settle?.reject(error)
+			for (const waiter of pending.values()) waiter.reject(error)
+			pending.clear()
+		})
+		const send = (message: DecoderRequest, transfer: Array<Transferable> = []) =>
 			new Promise<DecoderResponse>((resolve, reject) => {
 				const id = ++sequence
-				worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-					if (!isDecoderResponse(data) || data.id !== id) return
-					if (!data.ok) {
-						const error = new Error(data.error)
-						settle?.reject(error)
-						reject(error)
-						return
-					}
-					if (data.type === "load") settle?.resolve()
-					resolve(data)
-				}
-				worker.onerror = (event) => {
-					const error = new Error(event.message || "Vocoder worker stopped")
-					settle?.reject(error)
-					reject(error)
-				}
+				pending.set(id, { resolve, reject })
 				worker.postMessage({ ...message, id } satisfies DecoderRequest, transfer)
 			})
 		// Load without blocking the speech load: the first window starts as soon
@@ -89,12 +97,13 @@ function stopDecoders() {
 /** Decode latent windows in parallel and trim each window to the samples it owns. */
 async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuffer>> {
 	const workers = decoders
-	const [batch, channels, frames] = latent.dims as [number, number, number]
+	const [batch, channels, frames] = latent.dims
 	if (!workers || batch !== 1 || !channels || !frames) throw new Error("Voice latent is invalid")
-	const data = latent.data as Float32Array
+	const data = latent.data
+	if (!(data instanceof Float32Array)) throw new Error("Voice latent is invalid")
 	// Each window carries decoder context on both sides; very short clips gain
 	// nothing from splitting.
-	const count = Math.min(workers.length, Math.max(1, Math.ceil(frames / 24)))
+	const count = Math.min(workers.length, Math.max(1, Math.ceil(frames / SPLIT_WINDOW_FRAMES)))
 	const size = Math.ceil(frames / count)
 	const parts = await Promise.all(
 		Array.from({ length: count }, async (_, index) => {
@@ -105,11 +114,12 @@ async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuff
 			const window = new Float32Array(channels * (to - from))
 			for (let channel = 0; channel < channels; channel++)
 				window.set(data.subarray(channel * frames + from, channel * frames + to), channel * (to - from))
-			await workers[index]!.ready
-			const response = await workers[index]!.send(
-				{ id: 0, type: "decode", latent: window, dims: [1, channels, to - from] },
-				[window.buffer],
-			)
+			const decoder = workers[index]
+			if (!decoder) throw new Error("Voice latent is invalid")
+			await decoder.ready
+			const response = await decoder.send({ id: 0, type: "decode", latent: window, dims: [1, channels, to - from] }, [
+				window.buffer,
+			])
 			if (!response.ok || response.type !== "decode") throw new Error("Vocoder returned no audio")
 			const start = (first - from) * hop
 			return response.pcm.subarray(start, start + (last - first) * hop)
@@ -124,9 +134,9 @@ async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuff
 	return pcm
 }
 
-self.onmessage = async ({ data }: MessageEvent<unknown>) => {
+async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 	if (
-		!data ||
+		data == null ||
 		typeof data !== "object" ||
 		!("id" in data) ||
 		typeof data.id !== "number" ||
@@ -184,10 +194,10 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 				let [bytes] = await Promise.all([modelBytes, gpuAdapter])
 				const began = performance.now()
 				if (parallelDecode) {
-					let workers: Decoder[] | undefined
+					let workers: Array<Decoder> | undefined
 					try {
 						const splitBegan = performance.now()
-						const split = splitVoice(bytes as ArrayBuffer)
+						const split = splitVoice(bytes)
 						timings.splitMs = performance.now() - splitBegan
 						session = await ort.InferenceSession.create(split.encoder, {
 							executionProviders: ["wasm"],
@@ -215,14 +225,13 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 						latentName = undefined
 					}
 				}
-				if (!session)
-					session = await ort.InferenceSession.create(bytes, {
-						executionProviders: [SPEECH_BACKEND],
-						// Parallel mode avoids the costly sequential allocation plan in ORT 1.31.
-						executionMode: SPEECH_BACKEND === "wasm" ? "parallel" : "sequential",
-						graphOptimizationLevel: SPEECH_BACKEND === "wasm" ? "disabled" : "all",
-						extra: { session: { disable_prepacking: "1" } },
-					})
+				session ??= await ort.InferenceSession.create(bytes, {
+					executionProviders: [SPEECH_BACKEND],
+					// Parallel mode avoids the costly sequential allocation plan in ORT 1.31.
+					executionMode: SPEECH_BACKEND === "wasm" ? "parallel" : "sequential",
+					graphOptimizationLevel: SPEECH_BACKEND === "wasm" ? "disabled" : "all",
+					extra: { session: { disable_prepacking: "1" } },
+				})
 				timings.sessionMs = performance.now() - began
 				if (decoders) timings.decoders = decoders.length
 			})()
@@ -260,13 +269,18 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 			// Multi-speaker models read with their first speaker; the app exposes one voice per model.
 			if (session.inputNames.includes("sid")) feeds.sid = new ort.Tensor("int64", new BigInt64Array([0n]), [1])
 			const output = await session.run(feeds)
-			const pcm =
-				decoders && latentName
-					? await decodeWindows(output[latentName]!)
-					: Float32Array.from(output.output!.data as Float32Array)
-			const durations = output.read_aloud_durations!.data as Float32Array
+			const latent = latentName ? output[latentName] : undefined
+			let pcm: Float32Array<ArrayBuffer> | undefined
+			const outputData = output.output?.data
+			if (decoders !== undefined && latent !== undefined) pcm = await decodeWindows(latent)
+			else if (outputData instanceof Float32Array) pcm = Float32Array.from(outputData)
+			if (pcm === undefined) throw new Error("Speech output is invalid")
+			const durationsOutput = output.read_aloud_durations
+			if (durationsOutput === undefined) throw new Error("Speech output is invalid")
+			const durations = durationsOutput.data
+			if (!(durations instanceof Float32Array)) throw new Error("Speech output is invalid")
 			const alignment = alignWords(tokens, durations, config.audio.sample_rate, config.hop_length ?? hop)
-			if (!pcm.length || pcm.some((value) => !Number.isFinite(value)) || Math.abs(pcm.length - alignment.samples) > 256)
+			if (!pcm.length || pcm.some((value) => !Number.isFinite(value)) || Math.abs(pcm.length - alignment.samples) > hop)
 				throw new Error("Speech output is invalid")
 			self.postMessage(
 				{
@@ -283,20 +297,19 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 	} catch (error) {
 		// Return ownership after a failed load so CPU fallback can reuse the
 		// exact bytes without an unconditional 60+ MB copy on successful loads.
-		const model =
+		let model =
 			data.type === "load" && "model" in data && data.model instanceof ArrayBuffer && data.model.byteLength
 				? data.model
-				: !(error instanceof SpeechTextError)
-					? fallbackModel
-					: undefined
+				: undefined
+		if (model === undefined && !(error instanceof SpeechTextError)) model = fallbackModel
 		if (model) fallbackModel = undefined
 		self.postMessage(
 			{
 				id,
 				ok: false,
 				error: error instanceof Error ? error.message : "Speech could not be generated",
-				...(error instanceof SpeechTextError ? { code: "unreadable-text" as const } : {}),
-				...(model ? { model } : {}),
+				...(error instanceof SpeechTextError && { code: "unreadable-text" as const }),
+				...(model && { model }),
 			} satisfies WorkerResponse,
 			model ? [model] : [],
 		)
@@ -304,3 +317,7 @@ self.onmessage = async ({ data }: MessageEvent<unknown>) => {
 		busy = false
 	}
 }
+
+self.addEventListener("message", (event: MessageEvent<unknown>) => {
+	void onSpeechMessage(event)
+})

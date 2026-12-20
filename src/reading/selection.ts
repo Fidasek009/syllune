@@ -42,7 +42,9 @@ function selectionRuns(source: ReadingDocument, range: Range) {
 	if (!index) {
 		index = new WeakMap()
 		for (let i = 0; i < source.runs.length; i++) {
-			const node = source.runs[i]!.node
+			const run = source.runs[i]
+			if (!run) continue
+			const node = run.node
 			const entry = index.get(node)
 			if (entry) entry.last = i
 			else index.set(node, { first: i, last: i })

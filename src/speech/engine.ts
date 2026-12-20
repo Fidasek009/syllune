@@ -10,14 +10,14 @@ import { sendSpeechHost, SPEECH_GPU_FAILURE_KEY } from "./host-protocol.ts"
 import { readVoice } from "./vault.ts"
 import { isWorkerResponse, type WorkerCommand, type WorkerRequest, type WorkerSuccess } from "./worker-protocol.ts"
 
-export interface SpeechWorker {
-	onmessage: ((event: MessageEvent<unknown>) => unknown) | null
-	onerror: ((event: ErrorEvent) => unknown) | null
-	postMessage(message: WorkerRequest, transfer: Transferable[]): void
+export type SpeechWorker = {
+	postMessage(message: WorkerRequest, transfer: Array<Transferable>): void
+	addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void
+	addEventListener(type: "error", listener: (event: ErrorEvent) => void): void
 	terminate(): void
 }
 
-export interface SpeechEngineRuntime {
+export type SpeechEngineRuntime = {
 	readVoice: typeof readVoice
 	createWorker(backend: "cpu" | "gpu"): SpeechWorker
 	gpuAvailable(): Promise<boolean>
@@ -26,7 +26,10 @@ export interface SpeechEngineRuntime {
 
 type VoiceData = { model: VoiceModel; config: VoiceConfig; modelReadMs: number }
 
-const GPU_STARTUP_TIMEOUT_MS = 3_000
+const GPU_STARTUP_TIMEOUT_MS = 3000
+const MAX_CACHED_CLIP_BYTES = 4_000_000
+const MAX_CACHED_CLIPS = 12
+const MAX_CACHE_BYTES = 8_000_000
 
 let gpuUnavailable = false
 const defaultRuntime: SpeechEngineRuntime = {
@@ -58,7 +61,15 @@ class WorkerFailure extends Error {
 
 class SpeechSession {
 	diagnostics: SpeechDiagnostics = {}
-	private rejectPending: ((error: Error) => void) | undefined
+	private pending:
+		| {
+				id: number
+				type: WorkerCommand["type"]
+				resolve: (response: WorkerSuccess) => void
+				reject: (error: unknown) => void
+				timer: ReturnType<typeof setTimeout>
+		  }
+		| undefined
 	get closed() {
 		return this.closedWith !== undefined
 	}
@@ -69,7 +80,36 @@ class SpeechSession {
 		private worker: SpeechWorker,
 		readonly backend: "cpu" | "gpu",
 	) {
-		worker.onerror = () => this.close(new Error("The speech worker stopped unexpectedly"))
+		worker.addEventListener("error", () => this.close(new Error("The speech worker stopped unexpectedly")))
+		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+			const pending = this.pending
+			if (!pending || data == null || typeof data !== "object" || !("id" in data) || data.id !== pending.id) return
+			if (!isWorkerResponse(data) || (data.ok && data.type !== pending.type)) {
+				this.failPending(new Error("Invalid speech response"))
+				return
+			}
+			if (!data.ok) {
+				this.failPending(
+					data.code === "unreadable-text" ? new SpeechTextError(data.error) : new WorkerFailure(data.error, data.model),
+				)
+				return
+			}
+			this.clearPending()
+			pending.resolve(data)
+		})
+	}
+
+	private clearPending() {
+		if (this.pending) {
+			clearTimeout(this.pending.timer)
+			this.pending = undefined
+		}
+	}
+
+	private failPending(error: unknown) {
+		const pending = this.pending
+		this.clearPending()
+		pending?.reject(error)
 	}
 
 	async request(
@@ -82,45 +122,18 @@ class SpeechSession {
 	): Promise<Extract<WorkerSuccess, { type: "synthesize" }>>
 	async request(message: WorkerCommand, timeout = SPEECH_REQUEST_TIMEOUT_MS): Promise<WorkerSuccess> {
 		if (this.closedWith) throw this.closedWith
-		if (this.rejectPending) throw new Error("Speech worker is busy")
+		if (this.pending) throw new Error("Speech worker is busy")
 		const id = ++this.sequence
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => this.close(speechFailure("timeout")), timeout)
-			const finish = () => {
-				clearTimeout(timer)
-				this.rejectPending = undefined
-				this.worker.onmessage = null
-			}
-			const fail = (error: Error) => {
-				finish()
-				reject(error)
-			}
-			this.rejectPending = fail
-			this.worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-				if (!data || typeof data !== "object" || !("id" in data) || data.id !== id) return
-				if (!isWorkerResponse(data) || (data.ok && data.type !== message.type)) {
-					fail(new Error("Invalid speech response"))
-					return
-				}
-				if (!data.ok) {
-					fail(
-						data.code === "unreadable-text"
-							? new SpeechTextError(data.error)
-							: new WorkerFailure(data.error, data.model),
-					)
-					return
-				}
-				finish()
-				resolve(data)
-			}
+			this.pending = { id, type: message.type, resolve, reject, timer }
 			try {
 				this.worker.postMessage(
 					{ ...message, id } satisfies WorkerRequest,
 					message.type === "load" && message.model instanceof ArrayBuffer ? [message.model] : [],
 				)
 			} catch (error) {
-				finish()
-				reject(error)
+				this.failPending(error)
 			}
 		})
 	}
@@ -129,7 +142,7 @@ class SpeechSession {
 		if (this.closed) return
 		this.closedWith = error
 		this.worker.terminate()
-		this.rejectPending?.(error)
+		this.failPending(error)
 	}
 }
 
@@ -141,7 +154,7 @@ type Candidate = {
 export class SpeechEngine {
 	diagnostics: SpeechDiagnostics = {}
 	private primary: SpeechSession | undefined
-	private candidates: Candidate[] = []
+	private candidates: Array<Candidate> = []
 	private loadedConfig: VoiceConfig | undefined
 	private loadedBlob: Blob | undefined
 	private modelReadMs = 0
@@ -212,6 +225,7 @@ export class SpeechEngine {
 				} catch {
 					this.runtime.disableGpu()
 				}
+				return undefined
 			}
 			// Copy legacy buffers before sending them to the CPU. An immutable Blob
 			// remains available if GPU discovery finishes during CPU preparation.
@@ -231,7 +245,7 @@ export class SpeechEngine {
 				pending.push(
 					Promise.race([availability, cpuFinished]).then((available) => {
 						const candidate = available && epoch === this.epoch && !this.primary && startGpu()
-						if (!candidate) throw speechFailure("cancelled")
+						if (candidate === false || candidate === undefined) throw speechFailure("cancelled")
 						this.candidates.push(candidate)
 						return candidate.ready
 					}),
@@ -296,13 +310,19 @@ export class SpeechEngine {
 					this.generate(text, speed, generation).then((clip) => {
 						// Completed work can be reused after Next/Previous, but never
 						// across model disposal or a change in reading ownership.
-						if (epoch === this.epoch && cacheEpoch === this.cacheEpoch && clip.pcm.byteLength <= 4_000_000) {
+						if (
+							epoch === this.epoch &&
+							cacheEpoch === this.cacheEpoch &&
+							clip.pcm.byteLength <= MAX_CACHED_CLIP_BYTES
+						) {
 							this.clips.set(key, clip)
 							this.clipBytes += clip.pcm.byteLength
-							while (this.clips.size > 12 || this.clipBytes > 8_000_000) {
-								const oldest = this.clips.keys().next().value!
-								this.clipBytes -= this.clips.get(oldest)!.pcm.byteLength
-								this.clips.delete(oldest)
+							while (this.clips.size > MAX_CACHED_CLIPS || this.clipBytes > MAX_CACHE_BYTES) {
+								const oldest = this.clips.entries().next()
+								if (oldest.done) break
+								const [oldestKey, oldestClip] = oldest.value
+								this.clipBytes -= oldestClip.pcm.byteLength
+								this.clips.delete(oldestKey)
 							}
 						}
 						if (epoch !== this.epoch || generation !== this.generation) throw speechFailure("cancelled")

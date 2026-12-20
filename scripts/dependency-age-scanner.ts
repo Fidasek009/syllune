@@ -11,7 +11,7 @@ export function releaseIsOldEnough(published: unknown, now = Date.now()): boolea
 export const scanner: Bun.Security.Scanner = {
 	version: "1",
 	async scan({ packages }) {
-		const advisories: Bun.Security.Advisory[] = []
+		const advisories: Array<Bun.Security.Advisory> = []
 		const pending = [...packages]
 		// Bound registry traffic, and discard metadata after each invocation.
 		await Promise.all(

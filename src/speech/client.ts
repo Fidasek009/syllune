@@ -16,6 +16,8 @@ function isPcm(value: unknown): value is Float32Array<ArrayBuffer> {
 	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
 }
 
+const MAX_PCM_SAMPLES = 32_000_000
+
 export class SpeechClient {
 	diagnostics: SpeechDiagnostics = {}
 	private port: Browser.runtime.Port | undefined
@@ -59,7 +61,7 @@ export class SpeechClient {
 		const port = browser.runtime.connect({ name: SPEECH_CLIENT_PORT })
 		this.port = port
 		port.onMessage.addListener((response: SpeechResponse) => {
-			if (!response || !Number.isSafeInteger(response.id)) return
+			if (response == null || typeof response !== "object" || !Number.isSafeInteger(response.id)) return
 			const pending = this.pending.get(response.id)
 			if (!pending) return
 			clearTimeout(pending.timer)
@@ -117,7 +119,7 @@ export class SpeechClient {
 		if (
 			!clip ||
 			!(typeof clip.pcm === "string" || isPcm(clip.pcm)) ||
-			clip.pcm.length > 32_000_000 ||
+			clip.pcm.length > MAX_PCM_SAMPLES ||
 			!Number.isFinite(clip.sampleRate) ||
 			!Array.isArray(clip.words)
 		)
@@ -131,7 +133,7 @@ export class SpeechClient {
 			} catch {
 				throw speechFailure("unavailable")
 			}
-			if (bytes.byteLength % 4) throw speechFailure("unavailable")
+			if (bytes.byteLength % Float32Array.BYTES_PER_ELEMENT) throw speechFailure("unavailable")
 			pcm = new Float32Array(bytes.buffer)
 		}
 		return {

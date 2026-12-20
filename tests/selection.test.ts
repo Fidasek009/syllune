@@ -1,8 +1,7 @@
+import { concatDocuments, overlappingRuns } from "@/reading/document.ts"
+import { pdfHyphenation } from "@/reading/normalize.ts"
+import { continuationStart, selectionContinues } from "@/reading/selection.ts"
 import { expect, test } from "bun:test"
-
-import { concatDocuments, overlappingRuns } from "../src/reading/document.ts"
-import { pdfHyphenation } from "../src/reading/normalize.ts"
-import { continuationStart, selectionContinues } from "../src/reading/selection.ts"
 
 test.each(["", "  ", "...", "hello", " hello! ", "čtení", "don't", "COVID-19", "state-of-the-art", "Consensus.app"])(
 	'selection "%s" continues reading',
@@ -42,7 +41,7 @@ test("concatenated page documents shift offsets while keeping live text bindings
 	])
 	const rebound = { data: "Two" } as Text
 	secondRun.node = rebound
-	expect(document.runs[1]!.node).toBe(rebound)
+	expect(document.runs[1]?.node).toBe(rebound)
 })
 
 test("PDF continuation starts inside the end page, including at a page boundary", () => {

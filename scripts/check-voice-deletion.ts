@@ -1,6 +1,7 @@
 import type { browser } from "wxt/browser"
 
-import { voiceStore } from "../src/speech/voice-store.ts"
+import { voiceStore } from "@/speech/voice-store.ts"
+
 import { pageScript } from "./page-script.ts"
 
 /** Abort a real IDB delete in the catalog; this is injected only into test copies. */
@@ -43,24 +44,27 @@ async function abortVoiceDeletion(id: string, schema: typeof voiceStore) {
 	}
 	try {
 		button.click()
-		const deadline = performance.now() + 5_000
-		while (
-			performance.now() < deadline &&
-			(!aborted || button.disabled || !card.textContent?.includes("could not be deleted"))
-		)
-			await new Promise((resolve) => setTimeout(resolve, 25))
+		const deadline = performance.now() + 5000
+		// Set asynchronously by the patched transaction above; poll until deadline.
+		for (;;) {
+			if (aborted && !button.disabled && card.textContent?.includes("could not be deleted")) break
+			if (performance.now() >= deadline) break
+			await new Promise((resolve) => {
+				setTimeout(resolve, 25)
+			})
+		}
 		if (!aborted || button.disabled || !card.textContent?.includes("could not be deleted"))
 			throw new Error("Failed deletion did not recover its inline action")
 		const db = await new Promise<IDBDatabase>((resolve, reject) => {
 			const request = indexedDB.open(schema.database, schema.databaseVersion)
-			request.onsuccess = () => resolve(request.result)
-			request.onerror = () => reject(request.error)
+			request.addEventListener("success", () => resolve(request.result))
+			request.addEventListener("error", () => reject(request.error))
 		})
 		try {
 			const retained = await new Promise<IDBValidKey | undefined>((resolve, reject) => {
 				const request = db.transaction(schema.store).objectStore(schema.store).getKey(id)
-				request.onsuccess = () => resolve(request.result)
-				request.onerror = () => reject(request.error)
+				request.addEventListener("success", () => resolve(request.result))
+				request.addEventListener("error", () => reject(request.error))
 			})
 			if (retained !== id || notifications !== 0)
 				throw new Error("Aborted deletion removed the voice or published a committed change")

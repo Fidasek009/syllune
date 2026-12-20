@@ -1,6 +1,5 @@
+import type { ReaderCommand } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
-
-import type { ReaderCommand } from "../src/reading/host.ts"
 
 /** Runs only in the copied player, through its normal runtime-to-source transport. */
 export function installContinuousEntryProbe() {
@@ -9,12 +8,16 @@ export function installContinuousEntryProbe() {
 	const session = location.hash.slice(1)
 	const expected = "Entry word. " + "Following sentence. ".repeat(600) + "End."
 	const send = (command: ReaderCommand) => api.runtime.sendMessage({ type: "reader", session, ...command })
+	const errorText = (error: unknown): string => {
+		if (error instanceof Error) return error.message
+		return typeof error === "string" ? error : "Unknown probe error"
+	}
 	const report = (phase: string, error?: unknown) =>
 		parent.postMessage(
 			{
 				type: "probe-continuous-entry",
 				phase,
-				...(error ? { error: error instanceof Error ? error.message : String(error) } : {}),
+				...(error ? { error: errorText(error) } : undefined),
 			},
 			"*",
 		)
@@ -52,7 +55,9 @@ export async function checkContinuousEntry(sourceUrl: string) {
 		while (performance.now() < deadline) {
 			const current = await api.tabs.get(tabId)
 			if (current.status === "complete" && current.url === sourceUrl) break
-			await new Promise<void>((resolve) => setTimeout(resolve, 25))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 25)
+			})
 		}
 		await api.scripting.executeScript({ target: { tabId }, files: ["/content-scripts/reader.js"] })
 		const [selection] = await api.scripting.executeScript({
@@ -114,7 +119,9 @@ export async function checkContinuousEntry(sourceUrl: string) {
 			lastState = state?.result
 			if (state?.result?.error) throw new Error(state.result.error)
 			if (state?.result?.done) return { initialMenuScope: true, playSelectionScope: true, scopeTextPreserved: true }
-			await new Promise<void>((resolve) => setTimeout(resolve, 25))
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 25)
+			})
 		}
 		throw new Error(`Installed continuous entry did not complete: ${JSON.stringify(lastState)}`)
 	} finally {

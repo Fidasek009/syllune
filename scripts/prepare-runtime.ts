@@ -3,6 +3,12 @@ import { adaptOrtBindings, adaptOrtImports, adaptPdfWorker } from "./runtime-ada
 const root = Bun.fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/u, "")
 const out = `${root}/public/runtime`
 const expected = new Map<string, Set<string>>()
+
+function expectedFiles(directory: string): Set<string> {
+	const files = expected.get(directory)
+	if (!files) throw new Error(`Missing expected asset set: ${directory}`)
+	return files
+}
 let copied = 0
 let reused = 0
 
@@ -30,7 +36,7 @@ async function copyDirectory(source: string, target: string, directory: string, 
 }
 
 async function removeStaleAssets(directory: string) {
-	const files = expected.get(directory)!
+	const files = expectedFiles(directory)
 	for await (const file of new Bun.Glob("**/*").scan({ cwd: directory, onlyFiles: true, dot: true }))
 		if (!files.has(file)) await Bun.file(`${directory}/${file}`).delete()
 }
@@ -73,7 +79,7 @@ for (const [directory, backend, runtime] of [
 		`${out}/${directory}/speech.js`,
 		adaptOrtImports(await Bun.file(`${out}/${directory}/speech.js`).text(), backend),
 	)
-	expected.get(out)!.add(`${directory}/speech.js`)
+	expectedFiles(out).add(`${directory}/speech.js`)
 	const name = `ort-wasm-simd-threaded${backend === "wasm" ? "" : ".asyncify"}`
 	for (const suffix of ["mjs", "wasm"])
 		await copyAsset(
@@ -102,7 +108,7 @@ const decoder = await Bun.build({
 })
 if (!decoder.success) throw new AggregateError(decoder.logs, "Vocoder worker bundling failed")
 await Bun.write(`${out}/cpu/decoder.js`, adaptOrtImports(await Bun.file(`${out}/cpu/decoder.js`).text(), "wasm"))
-expected.get(out)!.add("cpu/decoder.js")
+expectedFiles(out).add("cpu/decoder.js")
 const gpuModule = `${out}/ort/webgpu/ort-wasm-simd-threaded.asyncify.mjs`
 await Bun.write(gpuModule, adaptOrtBindings(await Bun.file(gpuModule).text()))
 const phonemizer = `${root}/node_modules/@spelling-creator/spellophone`

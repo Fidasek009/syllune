@@ -1,6 +1,6 @@
+import { getVoice } from "@/speech/catalog.ts"
 import { $ } from "bun"
 
-import { getVoice } from "../src/speech/catalog.ts"
 import { observePlayerAudio } from "./check-player-controls.ts"
 import { assert, copyProbeExtension, projectRoot } from "./probe-helpers.ts"
 
@@ -60,7 +60,7 @@ export async function nativeEntryFixture(browser: "chrome" | "firefox") {
 			)
 		},
 		async close() {
-			server.stop(true)
+			await server.stop(true)
 			await $`rm -rf ${extension}`.quiet()
 		},
 	}
@@ -68,7 +68,7 @@ export async function nativeEntryFixture(browser: "chrome" | "firefox") {
 
 /** Serialized into the player solely to observe real Audio elements. */
 export function nativeEntryState() {
-	const probe = window as unknown as Window & { __probeAudio: { elements: HTMLAudioElement[] } }
+	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
 	if (error) throw new Error(error)
 	const status = document.querySelector("#status")?.textContent

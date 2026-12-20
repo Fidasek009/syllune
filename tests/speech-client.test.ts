@@ -1,20 +1,21 @@
+import type { SpeechClient } from "@/speech/client.ts"
+import type { SpeechRequest, SpeechResponse } from "@/speech/protocol.ts"
+
+import { SpeechService } from "@/speech/service.ts"
 import { expect, test } from "bun:test"
 
-import type { SpeechClient } from "../src/speech/client.ts"
-import type { SpeechRequest, SpeechResponse } from "../src/speech/protocol.ts"
-
-import { SpeechService } from "../src/speech/service.ts"
+const inactive = () => {}
 
 async function fixture(browser: "chrome" | "firefox") {
-	const inputs: string[] = []
-	const loads: string[] = []
+	const inputs: Array<string> = []
+	const loads: Array<string> = []
 	const service = new SpeechService(
 		{
 			diagnostics: {},
 			load: async (voice) => void loads.push(voice),
 			synthesize: async (text) => {
 				inputs.push(text)
-				return { pcm: Float32Array.of(0.25), sampleRate: 22050, words: [] }
+				return { pcm: Float32Array.of(0.25), sampleRate: 22_050, words: [] }
 			},
 			cancelQueued() {},
 			clearClips() {},
@@ -22,13 +23,13 @@ async function fixture(browser: "chrome" | "firefox") {
 		},
 		"structured",
 	)
-	const ports: { disconnect(): void }[] = []
+	const ports: Array<{ disconnect(): void }> = []
 	let preparations = 0
 	let beforePrepare: (() => void | Promise<void>) | undefined
 	function connect() {
 		const client = String(ports.length)
-		let receive: (response: SpeechResponse) => void = () => {}
-		let disconnect: () => void = () => {}
+		let receive: (response: SpeechResponse) => void = inactive
+		let disconnect: () => void = inactive
 		let closed = false
 		const port = {
 			onMessage: {
@@ -43,9 +44,10 @@ async function fixture(browser: "chrome" | "firefox") {
 			},
 			postMessage(request: SpeechRequest) {
 				if (closed) throw new Error("Port is disconnected")
-				void service.request(client, request).then((response) => {
+				void (async () => {
+					const response = await service.request(client, request)
 					if (!closed) receive(response)
-				})
+				})()
 			},
 			disconnect() {
 				if (closed) return
@@ -86,9 +88,11 @@ async function fixture(browser: "chrome" | "firefox") {
 		],
 	})
 	if (!build.success) throw new AggregateError(build.logs)
-	const module: { SpeechClient: typeof SpeechClient } = await import(
-		`data:text/javascript;base64,${Buffer.from(await build.outputs[0]!.text()).toString("base64")}`
-	)
+	const output = build.outputs[0]
+	if (!output) throw new Error("Expected a client build output")
+	const module = (await import(
+		`data:text/javascript;base64,${Buffer.from(await output.text()).toString("base64")}`
+	)) as { SpeechClient: typeof SpeechClient }
 	Reflect.deleteProperty(globalThis, key)
 	const speech = new module.SpeechClient()
 	return {
@@ -111,7 +115,9 @@ for (const browser of ["chrome", "firefox"] as const) {
 		try {
 			await f.speech.load("cs_CZ-jirka-medium")
 			await f.speech.synthesize("První věta.", 1)
-			f.ports[0]!.disconnect()
+			const firstPort = f.ports[0]
+			if (!firstPort) throw new Error("Expected a connected port")
+			firstPort.disconnect()
 			const clip = await f.speech.synthesize("Druhá věta.", 1)
 			expect([...clip.pcm]).toEqual([0.25])
 			expect(f.inputs).toEqual(["První věta.", "Druhá věta."])
@@ -130,7 +136,9 @@ test("closing while reconnecting does not load a voice or synthesize late audio"
 	const f = await fixture("chrome")
 	try {
 		await f.speech.load("en_US-ljspeech-medium")
-		f.ports[0]!.disconnect()
+		const firstPort = f.ports[0]
+		if (!firstPort) throw new Error("Expected a connected port")
+		firstPort.disconnect()
 		f.beforePrepare(() => f.speech.dispose())
 		await expect(f.speech.synthesize("Must not play.", 1)).rejects.toMatchObject({ name: "AbortError" })
 		expect(f.ports).toHaveLength(1)
@@ -147,7 +155,9 @@ for (const request of ["load", "synthesize"] as const) {
 		const ready = Promise.withResolvers<void>()
 		try {
 			await f.speech.load("en_US-ljspeech-medium")
-			f.ports[0]!.disconnect()
+			const firstPort = f.ports[0]
+			if (!firstPort) throw new Error("Expected a connected port")
+			firstPort.disconnect()
 			f.beforePrepare(() => ready.promise)
 			const previous =
 				request === "load" ? f.speech.load("en_US-ljspeech-medium") : f.speech.synthesize("Superseded text.", 1)

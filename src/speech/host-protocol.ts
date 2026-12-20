@@ -20,7 +20,7 @@ export type SpeechHostCommand =
 
 export type SpeechHostReply = { ok: boolean }
 export type SpeechHostResponse<C extends SpeechHostCommand> = C extends { type: "installed-voices" }
-	? string[]
+	? Array<string>
 	: SpeechHostReply
 
 type SpeechHostHandlers = {
@@ -34,36 +34,62 @@ type SpeechHostHandlers = {
 /** A typed registry prevents sender/receiver tag drift and validates before dispatch. */
 export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 	return (command: unknown): Promise<unknown> | undefined => {
-		if (
-			!command ||
-			typeof command !== "object" ||
-			!("type" in command) ||
-			typeof command.type !== "string" ||
-			!Object.hasOwn(handlers, command.type)
-		)
-			return
-		if (
-			command.type === "speech-voice-deleted" &&
-			(!("id" in command) || typeof command.id !== "string" || !command.id || command.id.length > MAX_VOICE_ID_LENGTH)
-		)
-			return Promise.reject(new Error("Invalid speech host command"))
-		const handler = handlers[command.type as SpeechHostCommand["type"]] as (command: SpeechHostCommand) => unknown
-		return Promise.resolve(handler(command as SpeechHostCommand))
+		if (command == null || typeof command !== "object") return undefined
+		const tag: unknown = "type" in command ? command.type : undefined
+		if (typeof tag !== "string" || !Object.hasOwn(handlers, tag)) return undefined
+		switch (tag) {
+			case "installed-voices":
+				return Promise.resolve(handlers["installed-voices"]?.({ type: tag }))
+			case "prepare-speech-host":
+				return Promise.resolve(handlers["prepare-speech-host"]?.({ type: tag }))
+			case "reserve-speech-host":
+				return Promise.resolve(handlers["reserve-speech-host"]?.({ type: tag }))
+			case "claim-speech-host-close":
+				return Promise.resolve(handlers["claim-speech-host-close"]?.({ type: tag }))
+			case "release-speech-host-close":
+				return Promise.resolve(handlers["release-speech-host-close"]?.({ type: tag }))
+			case "close-idle-speech-host":
+				return Promise.resolve(handlers["close-idle-speech-host"]?.({ type: tag }))
+			case "connect-speech-host":
+				return Promise.resolve(handlers["connect-speech-host"]?.({ type: tag }))
+			case "speech-voice-deleted": {
+				const id =
+					"id" in command &&
+					typeof command.id === "string" &&
+					command.id.length > 0 &&
+					command.id.length <= MAX_VOICE_ID_LENGTH
+						? command.id
+						: undefined
+				return id === undefined
+					? Promise.reject(new Error("Invalid speech host command"))
+					: Promise.resolve(handlers["speech-voice-deleted"]?.({ type: tag, id }))
+			}
+			case "speech-gpu-available":
+				return Promise.resolve(handlers["speech-gpu-available"]?.({ type: tag }))
+			case "speech-gpu-failed":
+				return Promise.resolve(handlers["speech-gpu-failed"]?.({ type: tag }))
+		}
+		return undefined
 	}
 }
 
 export function isSpeechHostReply(response: unknown): response is SpeechHostReply {
-	return !!response && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
+	return response != null && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
 }
 
 /** Outgoing commands and their replies share the same contract in all hosts. */
+function isSpeechHostResponse<C extends SpeechHostCommand>(
+	command: C,
+	response: unknown,
+): response is SpeechHostResponse<C> {
+	return command.type === "installed-voices"
+		? Array.isArray(response) &&
+				response.every((id: unknown) => typeof id === "string" && id.length <= MAX_VOICE_ID_LENGTH)
+		: isSpeechHostReply(response)
+}
+
 export async function sendSpeechHost<C extends SpeechHostCommand>(command: C): Promise<SpeechHostResponse<C>> {
 	const response: unknown = await browser.runtime.sendMessage(command)
-	const valid =
-		command.type === "installed-voices"
-			? Array.isArray(response) &&
-				response.every((id: unknown) => typeof id === "string" && id.length <= MAX_VOICE_ID_LENGTH)
-			: isSpeechHostReply(response)
-	if (!valid) throw new Error(`Invalid speech host reply to ${command.type}`)
-	return response as SpeechHostResponse<C>
+	if (!isSpeechHostResponse(command, response)) throw new Error(`Invalid speech host reply to ${command.type}`)
+	return response
 }

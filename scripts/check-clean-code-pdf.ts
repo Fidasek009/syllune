@@ -1,7 +1,5 @@
 import type { browser as Browser } from "wxt/browser"
 
-import type {} from "../src/reading/bridge.ts"
-
 import { pageScript } from "./page-script.ts"
 
 async function checkCleanCodePdfInBrowser() {
@@ -16,7 +14,7 @@ async function checkCleanCodePdfInBrowser() {
 		return { text: response.text, more: response.more }
 	}
 	const full = (await text()).text
-	const canonical = full.replace(/\s+/gu, " ").trim()
+	const canonical = full.replaceAll(/\s+/gu, " ").trim()
 	const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)))]
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("")
@@ -91,7 +89,7 @@ async function checkCleanCodePdfInBrowser() {
 		continuation = await text()
 	}
 	const expected = full.slice(anchor + "Third Law, of TDD, 122".length).trim()
-	if (continuation.text.replace(/\s+/gu, " ").trim() !== expected.replace(/\s+/gu, " ").trim())
+	if (continuation.text.replaceAll(/\s+/gu, " ").trim() !== expected.replaceAll(/\s+/gu, " ").trim())
 		throw Error("Clean Code continuation reintroduced running headers or lost body text")
 	return {
 		pages: 462,

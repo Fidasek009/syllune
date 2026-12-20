@@ -1,20 +1,19 @@
+import type { SpeechClip } from "@/speech/protocol.ts"
+import type { WorkerCommand } from "@/speech/worker-protocol.ts"
+
+import { readingChunks } from "@/reading/chunks.ts"
+import { getVoice } from "@/speech/catalog.ts"
+import { instrumentModel } from "@/speech/instrument.ts"
 import { browser } from "wxt/browser"
 
-import type {} from "../src/reading/bridge.ts"
-import type { SpeechClip } from "../src/speech/protocol.ts"
-import type { WorkerCommand } from "../src/speech/worker-protocol.ts"
-
-import { readingChunks } from "../src/reading/chunks.ts"
-import { getVoice } from "../src/speech/catalog.ts"
-import { instrumentModel } from "../src/speech/instrument.ts"
 import { pageScript } from "./page-script.ts"
 import { writeStoredVoice } from "./voice-fixtures.ts"
 
-interface WorkerReply extends SpeechClip {
+type WorkerReply = {
 	id: number
 	ok: boolean
 	error?: string
-}
+} & SpeechClip
 
 /** Install the verified fixture in the same extension-owned store as a normal download. */
 export async function provisionVoice(base: string) {
@@ -31,19 +30,30 @@ export async function provisionVoice(base: string) {
 export async function checkSpeech(text: string, base: string) {
 	const worker = new Worker(new URL("runtime/cpu/speech.js", location.href), { type: "module" })
 	let id = 0
-	const request = (value: WorkerCommand, transfer: Transferable[] = []) =>
+	const request = (value: WorkerCommand, transfer: Array<Transferable> = []) =>
 		new Promise<WorkerReply>((resolve, reject) => {
 			const requestId = ++id
-			const timeout = setTimeout(() => reject(Error("Test worker timed out")), 90000)
-			worker.onerror = (event) => {
+			function cleanup() {
 				clearTimeout(timeout)
+				worker.removeEventListener("error", onError)
+				worker.removeEventListener("message", onMessage)
+			}
+			function onError(event: ErrorEvent) {
+				cleanup()
 				reject(Error(event.message))
 			}
-			worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+			function onMessage(event: MessageEvent<WorkerReply>) {
 				if (event.data.id !== requestId) return
-				clearTimeout(timeout)
-				event.data.ok ? resolve(event.data) : reject(Error(event.data.error))
+				cleanup()
+				if (event.data.ok) resolve(event.data)
+				else reject(Error(event.data.error))
 			}
+			const timeout = setTimeout(() => {
+				cleanup()
+				reject(Error("Test worker timed out"))
+			}, 90_000)
+			worker.addEventListener("error", onError)
+			worker.addEventListener("message", onMessage)
 			worker.postMessage({ ...value, id: requestId }, transfer)
 		})
 	try {
@@ -71,7 +81,7 @@ export async function checkSpeech(text: string, base: string) {
 		}
 		const compound = await request({ type: "synthesize", text: "pre-exascale computing.", speed: 1 })
 		const aligned = compound.words.find((word) => word.start === 0)
-		if (!aligned || aligned.end !== 12) throw Error("Neural compound highlight did not cover the full word")
+		if (aligned?.end !== 12) throw Error("Neural compound highlight did not cover the full word")
 		return {
 			characters: text.length,
 			chunks,

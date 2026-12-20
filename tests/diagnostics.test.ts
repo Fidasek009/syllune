@@ -1,7 +1,6 @@
+import { firstAudioPerformance, firstBufferPerformance, speechDiagnostics } from "@/speech/diagnostics.ts"
+import { isWorkerTimings } from "@/speech/worker-timings.ts"
 import { expect, test } from "bun:test"
-
-import { firstAudioPerformance, firstBufferPerformance, speechDiagnostics } from "../src/speech/diagnostics.ts"
-import { isWorkerTimings } from "../src/speech/worker-timings.ts"
 
 test("diagnostics retain measured metadata and remove source text and arbitrary errors", () => {
 	expect(
@@ -45,7 +44,7 @@ test("diagnostics reject malformed timings, unknown voices and raw fallback mess
 		speechDiagnostics({
 			voice: "Private article text",
 			gpuFallbackReason: "GPU failed while reading Private article text",
-			loadMs: NaN,
+			loadMs: Number.NaN,
 			synthesisMs: -1,
 			threads: 1.5,
 			backend: "cloud",
@@ -62,7 +61,7 @@ test("worker timings accept only declared fields with appropriate values", () =>
 	for (const value of [
 		null,
 		[],
-		{ sessionMs: NaN },
+		{ sessionMs: Number.NaN },
 		{ sessionMs: -1 },
 		{ sessionMs: true },
 		{ threads: 0 },
@@ -88,7 +87,8 @@ test("performance persistence constructs a fresh allowlisted record without arbi
 		reusedSession: true,
 		timeToFirstBufferMs: 80,
 	})
-	expect(new Date(result!.recordedAt).toISOString()).toBe(result!.recordedAt)
+	if (!result) throw new Error("Expected a performance record")
+	expect(new Date(result.recordedAt).toISOString()).toBe(result.recordedAt)
 	expect(JSON.stringify(result)).not.toContain("private")
 	expect(firstBufferPerformance({}, Infinity)).toBeUndefined()
 	expect(firstAudioPerformance({}, 10, 9)).toBeUndefined()

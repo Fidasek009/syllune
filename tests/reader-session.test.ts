@@ -1,9 +1,8 @@
+import type { ReadingDocument } from "@/reading/document.ts"
+
+import { createReaderDispatcher } from "@/reading/dispatch.ts"
+import { ReaderSession } from "@/reading/session.ts"
 import { expect, test } from "bun:test"
-
-import type { ReadingDocument } from "../src/reading/document.ts"
-
-import { createReaderDispatcher } from "../src/reading/dispatch.ts"
-import { ReaderSession } from "../src/reading/session.ts"
 
 const scope = (text: string): ReadingDocument => ({ text, runs: [] })
 

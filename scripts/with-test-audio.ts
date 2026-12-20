@@ -7,7 +7,7 @@ const distribution = `${root}/.cache/test-audio/pulse`
 const moduleDirectories = await Array.fromAsync(
 	new Bun.Glob("usr/lib/pulse-*/modules").scan({ cwd: distribution, onlyFiles: false }),
 )
-const modules = moduleDirectories.sort().at(-1)
+const modules = moduleDirectories.toSorted().at(-1)
 if (!modules) throw new Error("Provision a matching PulseAudio test fixture first")
 const runtime = `${root}/.cache/test-audio/runtime-${crypto.randomUUID()}`
 await $`mkdir -p ${runtime}`.quiet()

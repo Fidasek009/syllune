@@ -15,7 +15,7 @@ test("package validation rejects nested manifests, missing notices and bundled p
 		const zip = ".output/read-aloud-0.0.0-chrome.zip"
 		await Bun.$`zip -q ${zip} manifest.json ${nested}`.cwd(directory).quiet()
 		const check = async () => {
-			const child = Bun.spawn([process.execPath, checker], {
+			const child = Bun.spawn([process.execPath, checker, directory], {
 				cwd: directory,
 				env: {
 					...process.env,
@@ -52,7 +52,7 @@ test("package validation rejects nested manifests, missing notices and bundled p
 		const empty = await check()
 		expect(empty.code).not.toBe(0)
 		expect(empty.stderr).toContain(`Empty packaged license text: ${license}`)
-		await Bun.write(join(directory, license), Bun.file("LICENSE"))
+		await Bun.write(join(directory, license), Bun.file(join(import.meta.dirname, "..", "LICENSE")))
 		await Bun.$`zip -q ${zip} ${license}`.cwd(directory).quiet()
 		expect((await check()).code).toBe(0)
 		await Bun.write(join(directory, "preview.wav"), "unexpected bundled audio")

@@ -1,6 +1,6 @@
+import { localKeys } from "@/extension/storage.ts"
 import { browser } from "wxt/browser"
 
-import { localKeys } from "../extension/storage.ts"
 import { getVoice } from "./catalog.ts"
 import { cancelVoiceDownloads, voiceDownloadCancellation } from "./download-cancellation.ts"
 import { downloadBytes } from "./download.ts"
@@ -10,7 +10,7 @@ import { isVoiceChange } from "./protocol.ts"
 import { validateConfig, type VoiceConfig } from "./voice-config.ts"
 import { type StoredVoice, voiceLock, type VoiceModel, voiceOperation } from "./voice-store.ts"
 
-export async function installedVoices(): Promise<string[]> {
+export async function installedVoices(): Promise<Array<string>> {
 	return (await voiceOperation("readonly", (store) => store.getAllKeys())).map(String)
 }
 
@@ -18,13 +18,15 @@ export async function readVoice(id: string): Promise<{ model: VoiceModel; config
 	const voice = getVoice(id)
 	if (voice.unsupported) throw new SpeechError("voice", voice.unsupported)
 	const stored = await voiceOperation<StoredVoice | undefined>("readonly", (store) => store.get(id))
-	if (!stored || stored.sourceHash !== voice.sha256)
-		throw new SpeechError("voice", "Stored voice is missing or outdated")
+	if (stored?.sourceHash !== voice.sha256) throw new SpeechError("voice", "Stored voice is missing or outdated")
 	try {
-		const config = validateConfig(stored.config)
+		validateConfig(stored.config)
+		const config = stored.config
 		const { model } = stored
-		if (!(model instanceof Blob ? model.size : model instanceof ArrayBuffer && model.byteLength))
-			throw new Error("Empty or invalid voice model")
+		let modelSize = 0
+		if (model instanceof Blob) modelSize = model.size
+		else if (model instanceof ArrayBuffer) modelSize = model.byteLength
+		if (modelSize === 0) throw new Error("Empty or invalid voice model")
 		return { model, config }
 	} catch {
 		throw new SpeechError("voice", "Stored voice data is invalid")
@@ -65,7 +67,7 @@ export async function downloadVoice(
 		// Request persistent origin storage only as part of a deliberate download.
 		// Some browsers may decline or not expose this API; quota failures still
 		// surface through the download action.
-		if (navigator.storage?.persist) await navigator.storage.persist().catch(() => false)
+		if (typeof navigator.storage?.persist === "function") await navigator.storage.persist().catch(() => false)
 		abort.throwIfAborted()
 		await navigator.locks.request(voiceLock(id), { signal: abort }, async () => {
 			const configBytes = await downloadBytes(voice.configUrl, {
@@ -74,7 +76,9 @@ export async function downloadVoice(
 			})
 			if (new Uint8Array(await crypto.subtle.digest("SHA-256", configBytes)).toHex() !== voice.configHash)
 				throw new Error("Voice configuration integrity check failed")
-			const config = validateConfig(JSON.parse(new TextDecoder().decode(configBytes)))
+			const parsed: unknown = JSON.parse(new TextDecoder().decode(configBytes))
+			validateConfig(parsed)
+			const config = parsed
 			const bytes = await downloadBytes(voice.url, {
 				signal: abort,
 				bytes: voice.bytes,

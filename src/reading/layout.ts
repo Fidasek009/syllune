@@ -6,7 +6,7 @@ export const readerMaxHeight = 240
 export function readerSize(height: number, width?: number) {
 	return {
 		height: Math.min(readerMaxHeight, Math.max(44, height)),
-		...(width === undefined ? {} : { width: Math.min(640, Math.max(240, width)) }),
+		...(width !== undefined && { width: Math.min(640, Math.max(240, width)) }),
 	}
 }
 
@@ -15,7 +15,7 @@ export function shouldScrollToWord(top: number, bottom: number, viewportHeight: 
 }
 
 export function paintReaderHighlight(range: Range | null) {
-	if (!range || !CSS.highlights) {
+	if (range == null || CSS.highlights == null) {
 		CSS.highlights?.delete(currentWordHighlight)
 		return
 	}

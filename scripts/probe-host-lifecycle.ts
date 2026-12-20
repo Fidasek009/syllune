@@ -1,7 +1,8 @@
 import type { browser } from "wxt/browser"
 
-import { instrumentModel } from "../src/speech/instrument.ts"
-import { validateConfig, type VoiceConfig } from "../src/speech/voice-config.ts"
+import { instrumentModel } from "@/speech/instrument.ts"
+import { validateConfig, type VoiceConfig } from "@/speech/voice-config.ts"
+
 import { pageScript } from "./page-script.ts"
 import {
 	assert,
@@ -13,7 +14,7 @@ import {
 	waitFor,
 } from "./probe-helpers.ts"
 
-interface HostFixtureState {
+type HostFixtureState = {
 	port?: ReturnType<typeof browser.runtime.connect>
 	disconnected?: boolean
 }
@@ -73,7 +74,7 @@ async function installFixtureVoice(sourceHash: string, modelUrl: string, config:
 	await writeStoredVoice({ id: "en_US-ljspeech-medium", sourceHash, model, config })
 }
 
-interface FixtureSpeechResult {
+type FixtureSpeechResult = {
 	ok: boolean
 	samples: number
 	words: number
@@ -81,11 +82,11 @@ interface FixtureSpeechResult {
 }
 
 async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
-	interface Reply {
+	type Reply = {
 		id: number
 		ok: boolean
 		code?: string
-		clip?: { pcm: string; words: unknown[] }
+		clip?: { pcm: string; words: Array<unknown> }
 		diagnostics?: { backend?: string }
 	}
 	const port = (window as HostFixtureWindow).__hostFixture?.port
@@ -114,14 +115,14 @@ async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
 }
 
 function installOffscreenPolicyProbe() {
-	interface Reply {
+	type Reply = {
 		ok: boolean
 	}
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
-	const send = (message: object) => api.runtime.sendMessage(message) as Promise<Reply>
+	const send = (message: object): Promise<Reply> => api.runtime.sendMessage(message)
 	const listener = (message: unknown) => {
 		if (!message || typeof message !== "object" || !("type" in message) || message.type !== "probe-offscreen-policy")
-			return
+			return undefined
 		return (async () => {
 			const before = await send({ type: "speech-gpu-available" })
 			await send({ type: "speech-gpu-failed" })
@@ -197,7 +198,7 @@ const view = await createChromeProbe(extension, ["--enable-unsafe-extension-debu
 const extensionId = chromeExtensionId(extension)
 const hostUrl = `chrome-extension://${extensionId}/inference.html`
 async function hostTarget() {
-	const targets = await view.cdp<{ targetInfos: { targetId: string; url: string }[] }>("Target.getTargets")
+	const targets = await view.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets")
 	return targets.targetInfos.find((target) => target.url === hostUrl)
 }
 const waitClosed = () => waitFor(hostTarget, (target) => !target, retentionMs / 1000 + 15)
@@ -209,7 +210,9 @@ try {
 	await view.evaluate<boolean>(pageScript(connectHostClient))
 	if (fixtureServer) {
 		const sourceHash = new Bun.CryptoHasher("sha256").update(await Bun.file(fixture).arrayBuffer()).digest("hex")
-		const config = validateConfig(await Bun.file(`${fixture}.json`).json())
+		const parsedConfig: unknown = await Bun.file(`${fixture}.json`).json()
+		validateConfig(parsedConfig)
+		const config = parsedConfig
 		await view.evaluate(pageScript(installFixtureVoice, sourceHash, fixtureServer.url.href, config))
 		const speech = await view.evaluate<FixtureSpeechResult>(pageScript(speakThroughFixtureHost))
 		// Reset only the fixture flag to prove both directions of persistence.
@@ -222,7 +225,7 @@ try {
 			`Actual offscreen speech failed: ${JSON.stringify({ speech, policy })}`,
 		)
 		assert(
-			policy.storageUnavailable && policy.before === true && policy.after === false,
+			policy.storageUnavailable && policy.before && !policy.after,
 			`Offscreen policy persistence failed: ${JSON.stringify(policy)}`,
 		)
 		console.log(
@@ -285,5 +288,5 @@ try {
 	)
 } finally {
 	await closeChromeProbe(view)
-	fixtureServer?.stop(true)
+	await fixtureServer?.stop(true)
 }

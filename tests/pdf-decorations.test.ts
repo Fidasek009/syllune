@@ -1,11 +1,10 @@
+import type { ReadingDocument, TextRun } from "@/reading/document.ts"
 import type { PDFPageProxy } from "pdfjs-dist"
 
+import { normalizeDocument } from "@/reading/normalize.ts"
+import { pdfMarginLines, pdfReadingDocument } from "@/reading/pdf-decorations.ts"
+import { sliceDocument } from "@/reading/selection.ts"
 import { expect, test } from "bun:test"
-
-import { type ReadingDocument, type TextRun } from "../src/reading/document.ts"
-import { normalizeDocument } from "../src/reading/normalize.ts"
-import { pdfMarginLines, pdfReadingDocument } from "../src/reading/pdf-decorations.ts"
-import { sliceDocument } from "../src/reading/selection.ts"
 
 const viewport = {
 	height: 800,
@@ -14,14 +13,14 @@ const viewport = {
 	convertToViewportPoint: (x: number, y: number) => [x - 20, 830 - y],
 }
 
-function page(lines: { text: string; y: number; end?: boolean; height?: number; x?: number }[]) {
+function page(lines: Array<{ text: string; y: number; end?: boolean; height?: number; x?: number }>) {
 	const content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>> = {
 		items: [],
 		styles: {},
 		lang: null,
 	}
 	const document: ReadingDocument = { text: "", runs: [] }
-	const runs: ((TextRun & { node: Text }) | undefined)[] = []
+	const runs: Array<(TextRun & { node: Text }) | undefined> = []
 	for (const { text, y, end = true, height = 10, x = 50 } of lines) {
 		content.items.push({
 			str: text,
@@ -71,7 +70,8 @@ test("automatic reading skips repeated margin lines but retains body text and li
 	expect(reading.text).toContain("A footnote explains this. Its second line stays too.")
 	for (const run of reading.runs)
 		expect(reading.text.slice(run.from, run.to)).toBe(run.node.data.slice(run.offset, run.offset + run.to - run.from))
-	const bodyRun = pages[0]!.runs[1]!
+	const bodyRun = pages[0]?.runs[1]
+	if (!bodyRun) throw new Error("Expected a body run on the first page")
 	const rebound = { data: "Section 1" } as Text
 	bodyRun.node = rebound
 	expect(reading.runs.find((run) => reading.text.slice(run.from, run.to) === "Section 1")?.node).toBe(rebound)
@@ -147,19 +147,25 @@ test("sequential folios identify changing book headers without removing body hea
 	expect(reading.text).not.toContain("3Bad Code")
 	expect(reading.text).toContain("1 Footnote.")
 	expect(reading.text).toContain("Body prose.")
-	expect(pages[0]!.document.text).toContain("3Bad Code")
+	expect(pages[0]?.document.text).toContain("3Bad Code")
 })
 
 test("Roman folios need a matching page sequence, with or without a separated running title", () => {
-	const pages = ["viii", "ix", "x"].map((number, index) =>
+	const pages = (
+		[
+			["viii", "xx"],
+			["ix", "xxi"],
+			["x", "xxii"],
+		] as const
+	).map(([number, roman], index) =>
 		page([
 			{ text: number, x: 430, y: 52, end: false },
 			{ text: `Running title ${index}`, x: 80, y: 52 },
 			{ text: "Body prose.", y: 100 },
-			{ text: ["xx", "xxi", "xxii"][index]!, y: 775 },
+			{ text: roman, y: 775 },
 		]),
 	)
-	expect(pdfReadingDocument(pages).text.replace(/\s+/gu, " ").trim()).toBe("Body prose. Body prose. Body prose.")
+	expect(pdfReadingDocument(pages).text.replaceAll(/\s+/gu, " ").trim()).toBe("Body prose. Body prose. Body prose.")
 	expect(pdfReadingDocument(pages.slice(0, 2)).text).toContain("viii")
 })
 
@@ -188,7 +194,9 @@ test("continuation uses raw page offsets while explicit selection sources remain
 			{ text: "Running footer", y: 775 },
 		]),
 	)
-	const raw = pages[2]!.document
+	const lastPage = pages[2]
+	if (!lastPage) throw new Error("Expected a third page")
+	const raw = lastPage.document
 	const reading = normalizeDocument(pdfReadingDocument(pages, 2, raw.text.indexOf("After.")), true)
 	expect(reading.text.trim()).toBe("After.")
 	expect(reading.runs[0]?.offset).toBe(8)
@@ -196,7 +204,7 @@ test("continuation uses raw page offsets while explicit selection sources remain
 	expect(raw.runs.map((run) => run.node.data)).toEqual(["Running header", "Before. After.", "Running footer"])
 	expect(pdfReadingDocument(pages, 2, raw.text.length).text).toBe("")
 	const end = raw.text.indexOf("After.")
-	const portion = [...pages.slice(0, 2), { ...pages[2]!, document: sliceDocument(raw, 0, end) }]
+	const portion = [...pages.slice(0, 2), { ...lastPage, document: sliceDocument(raw, 0, end) }]
 	expect(normalizeDocument(pdfReadingDocument(portion, 2), true).text.trim()).toBe("Before.")
 	expect(pdfReadingDocument(portion, 2, end).text).toBe("")
 })
@@ -219,14 +227,16 @@ test("preceding pages supply the only repetition evidence for alternating header
 })
 
 test("cached nonadjacent pages retain their real folio offsets when supplying context", () => {
-	const pages = [33, 35, 37].map((number) => ({
-		...page([
-			{ text: String(number - 31), x: 430, y: 52, end: false },
-			{ text: `Running title ${number}`, x: 80, y: 52 },
-			{ text: `Body ${number}.`, y: 100 },
-		]),
-		number,
-	}))
+	const pages = [33, 35, 37].map((number) =>
+		Object.assign(
+			page([
+				{ text: String(number - 31), x: 430, y: 52, end: false },
+				{ text: `Running title ${number}`, x: 80, y: 52 },
+				{ text: `Body ${number}.`, y: 100 },
+			]),
+			{ number },
+		),
+	)
 	expect(pdfReadingDocument(pages, 0, 0, 1).text.trim()).toBe("Body 33.")
 })
 
@@ -246,8 +256,8 @@ test("rotated layouts are left unfiltered", () => {
 		{ text: "1", y: 775 },
 	])
 	expect(pdfMarginLines(fixture.content, fixture.runs, { ...viewport, rotation: 90 })).toEqual([])
-	const item = fixture.content.items[0]!
-	if (!("str" in item)) throw new Error("The fixture must contain text")
+	const item = fixture.content.items[0]
+	if (!item || !("str" in item)) throw new Error("The fixture must contain text")
 	item.transform = [0, 10, -10, 0, 50, 730]
 	expect(pdfMarginLines(fixture.content, fixture.runs, viewport)).toEqual([])
 })

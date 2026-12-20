@@ -12,7 +12,7 @@ function installBackgroundProbe() {
 	let omittedUrl = false
 	let omitReaderUrls = false
 	let omittedReaderUrls = false
-	let trace: Trace[] = []
+	let trace: Array<Trace> = []
 	const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 	const messageType = (message: unknown) =>
 		message && typeof message === "object" && "type" in message ? message.type : undefined
@@ -26,9 +26,9 @@ function installBackgroundProbe() {
 		trace.push({ type: "update-tab", id, url: changes.url })
 		return result
 	}
-	const sendTab = async (tab: number, ...args: unknown[]) => {
+	const sendTab = async (tab: number, ...args: Array<unknown>) => {
 		try {
-			const result = await (api.tabs.sendMessage as (...parameters: unknown[]) => Promise<unknown>)(tab, ...args)
+			const result = await (api.tabs.sendMessage as (...parameters: Array<unknown>) => Promise<unknown>)(tab, ...args)
 			trace.push({ tab, type: messageType(args[0]), ok: true })
 			return result
 		} catch (error) {
@@ -38,7 +38,7 @@ function installBackgroundProbe() {
 	}
 	const sendRuntime = async (message: unknown) => {
 		try {
-			const result = await (api.runtime.sendMessage as (value: unknown) => Promise<unknown>)(message)
+			const result = await api.runtime.sendMessage(message)
 			trace.push({ type: messageType(message), ok: true })
 			return result
 		} catch (error) {
@@ -62,11 +62,11 @@ function installBackgroundProbe() {
 		return tab
 	}
 	const addContextMenu = (listener: (info: unknown, tab: unknown) => unknown) => {
-		api.contextMenus.onClicked.addListener(listener as Parameters<typeof api.contextMenus.onClicked.addListener>[0])
+		api.contextMenus.onClicked.addListener(listener)
 		const onMessage = (message: unknown, sender: unknown) => {
-			if (!fromExtension(sender) || !isProbeMessage(message, "probe-context-menu")) return
-			if (!("tab" in message) || !message.tab || typeof message.tab !== "object") return
-			if (!("id" in message.tab) || typeof message.tab.id !== "number") return
+			if (!fromExtension(sender) || !isProbeMessage(message, "probe-context-menu")) return undefined
+			if (!("tab" in message) || !message.tab || typeof message.tab !== "object") return undefined
+			if (!("id" in message.tab) || typeof message.tab.id !== "number") return undefined
 			const tabId = message.tab.id
 			const info = "info" in message ? message.info : undefined
 			const omitTab = "omitTabUrl" in message && message.omitTabUrl
@@ -96,13 +96,15 @@ function installBackgroundProbe() {
 		api.runtime.onMessage.addListener(onMessage as Parameters<typeof api.runtime.onMessage.addListener>[0])
 	}
 	const addAction = (listener: (tab: unknown) => unknown) => {
-		api.action.onClicked.addListener(listener as Parameters<typeof api.action.onClicked.addListener>[0])
+		api.action.onClicked.addListener(listener)
 		const onMessage = (message: unknown, sender: unknown) => {
-			if (!fromExtension(sender) || !isProbeMessage(message, "probe-action-click")) return
-			if (!("tab" in message)) return
+			if (!fromExtension(sender) || !isProbeMessage(message, "probe-action-click")) return undefined
+			if (!("tab" in message)) return undefined
 			trace = []
 			listener(message.tab)
-			return new Promise((resolve) => setTimeout(() => resolve({ ok: true, trace }), 500))
+			return new Promise((resolve) => {
+				setTimeout(() => resolve({ ok: true, trace }), 500)
+			})
 		}
 		api.runtime.onMessage.addListener(onMessage as Parameters<typeof api.runtime.onMessage.addListener>[0])
 	}
@@ -129,10 +131,10 @@ export async function observeContextMenu(directory: string) {
 	const instrumented = source
 		.replace(registration, "__probeAddContextMenu(")
 		.replace(actionRegistration, "__probeAddAction(")
-		.replace(/[\w$]+\.tabs\.get\(/gu, "__probeGetTab(")
-		.replace(/[\w$]+\.tabs\.update\(/gu, "__probeUpdateTab(")
-		.replace(/[\w$]+\.tabs\.sendMessage\(/gu, "__probeSendTab(")
-		.replace(/[\w$]+\.runtime\.sendMessage\(/gu, "__probeSendRuntime(")
+		.replaceAll(/[\w$]+\.tabs\.get\(/gu, "__probeGetTab(")
+		.replaceAll(/[\w$]+\.tabs\.update\(/gu, "__probeUpdateTab(")
+		.replaceAll(/[\w$]+\.tabs\.sendMessage\(/gu, "__probeSendTab(")
+		.replaceAll(/[\w$]+\.runtime\.sendMessage\(/gu, "__probeSendRuntime(")
 	const probe = pageScript(installBackgroundProbe)
 	await Bun.write(
 		file,

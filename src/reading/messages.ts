@@ -26,7 +26,7 @@ export function sourceChangedMessage(): SourceChangedMessage {
 
 export function isReaderMessage(value: unknown): value is ReaderMessage {
 	return (
-		!!value &&
+		value != null &&
 		typeof value === "object" &&
 		"type" in value &&
 		value.type === readingMessages.reader &&
@@ -36,7 +36,7 @@ export function isReaderMessage(value: unknown): value is ReaderMessage {
 
 export function isStartReadingMessage(value: unknown): value is StartReadingMessage {
 	return (
-		!!value &&
+		value != null &&
 		typeof value === "object" &&
 		"type" in value &&
 		value.type === readingMessages.start &&
@@ -48,13 +48,13 @@ export function isStartReadingMessage(value: unknown): value is StartReadingMess
 }
 
 export function isSourceChangedMessage(value: unknown): value is SourceChangedMessage {
-	return !!value && typeof value === "object" && "type" in value && value.type === readingMessages.sourceChanged
+	return value != null && typeof value === "object" && "type" in value && value.type === readingMessages.sourceChanged
 }
 
 /** The source page hosts the PDF in a viewer frame, so the reader opens that document instead. */
 export function isEmbeddedPdfResult(value: unknown): value is { pdf: string } {
 	return (
-		!!value &&
+		value != null &&
 		typeof value === "object" &&
 		"pdf" in value &&
 		typeof value.pdf === "string" &&

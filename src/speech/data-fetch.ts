@@ -8,9 +8,9 @@ export function speechDataFetch(directory: URL, fetchImpl: typeof fetch = fetch)
 		apply(target, receiver, args: Parameters<typeof fetch>) {
 			const [input, init] = args
 			const url = input instanceof Request ? input.url : String(input)
-			if (url !== inventory) return Reflect.apply(target, receiver, args)
+			if (url !== inventory) return target.apply(receiver, args)
 			const renamed = input instanceof Request ? new Request(packagedInventory, input) : packagedInventory
-			return Reflect.apply(target, receiver, [renamed, init])
+			return target.apply(receiver, [renamed, init])
 		},
 	})
 }

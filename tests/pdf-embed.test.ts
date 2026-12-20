@@ -1,7 +1,6 @@
+import { isEmbeddedPdfResult } from "@/reading/messages.ts"
+import { isEmbeddedPdfUrl } from "@/reading/pdf-embed.ts"
 import { expect, test } from "bun:test"
-
-import { isEmbeddedPdfResult } from "../src/reading/messages.ts"
-import { isEmbeddedPdfUrl } from "../src/reading/pdf-embed.ts"
 
 test("embedded viewer frames resolve only to direct PDF documents", () => {
 	expect(isEmbeddedPdfUrl("https://ieeexplore.ieee.org/ielx7/32/9923560/09524503.pdf?tp=&arnumber=9524503&ref=")).toBe(

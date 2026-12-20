@@ -1,33 +1,41 @@
-export interface VoiceConfig {
+const MIN_SAMPLE_RATE = 8000
+const MAX_SAMPLE_RATE = 48_000
+const MAX_INFERENCE_VALUE = 10
+const MAX_PHONEME_ID = 65_535
+const MAX_HOP_LENGTH = 8192
+
+export type VoiceConfig = {
 	audio: { sample_rate: number }
 	espeak: { voice: string }
 	inference: { noise_scale: number; length_scale: number; noise_w: number }
-	phoneme_id_map: Record<string, number[]>
+	phoneme_id_map: Record<string, Array<number>>
 	phoneme_type?: string
 	num_speakers?: number
 	hop_length?: number
-	phoneme_map?: Record<string, string[]>
+	phoneme_map?: Record<string, Array<string>>
 }
-export function validateConfig(value: unknown): VoiceConfig {
-	if (!value || typeof value !== "object") throw new Error("Invalid voice configuration")
+export function validateConfig(value: unknown): asserts value is VoiceConfig {
+	if (value == null || typeof value !== "object") throw new Error("Invalid voice configuration")
 	const config = value as Partial<VoiceConfig>
 	if (
 		!config.audio ||
 		!Number.isInteger(config.audio.sample_rate) ||
-		config.audio.sample_rate < 8000 ||
-		config.audio.sample_rate > 48000 ||
+		config.audio.sample_rate < MIN_SAMPLE_RATE ||
+		config.audio.sample_rate > MAX_SAMPLE_RATE ||
 		!config.espeak ||
 		typeof config.espeak.voice !== "string" ||
 		!config.inference ||
 		![config.inference.noise_scale, config.inference.length_scale, config.inference.noise_w].every(
-			(value) => Number.isFinite(value) && value >= 0 && value <= 10,
+			(scale) => Number.isFinite(scale) && scale >= 0 && scale <= MAX_INFERENCE_VALUE,
 		) ||
 		!config.phoneme_id_map ||
 		typeof config.phoneme_id_map !== "object" ||
-		!["_", "^", "$", " "].every((key) => Array.isArray(config.phoneme_id_map![key])) ||
+		!["_", "^", "$", " "].every((key) => Array.isArray(config.phoneme_id_map?.[key])) ||
 		Object.values(config.phoneme_id_map).some(
 			(ids) =>
-				!Array.isArray(ids) || !ids.length || ids.some((id) => !Number.isSafeInteger(id) || id < 0 || id > 65535),
+				!Array.isArray(ids) ||
+				!ids.length ||
+				ids.some((id) => !Number.isSafeInteger(id) || id < 0 || id > MAX_PHONEME_ID),
 		)
 	)
 		throw new Error("Invalid voice configuration")
@@ -36,9 +44,9 @@ export function validateConfig(value: unknown): VoiceConfig {
 	if (
 		(config.phoneme_type !== undefined && typeof config.phoneme_type !== "string") ||
 		(config.hop_length !== undefined &&
-			(!Number.isSafeInteger(config.hop_length) || config.hop_length < 1 || config.hop_length > 8192)) ||
+			(!Number.isSafeInteger(config.hop_length) || config.hop_length < 1 || config.hop_length > MAX_HOP_LENGTH)) ||
 		(config.phoneme_map !== undefined &&
-			(!config.phoneme_map ||
+			(config.phoneme_map === null ||
 				typeof config.phoneme_map !== "object" ||
 				Array.isArray(config.phoneme_map) ||
 				Object.values(config.phoneme_map).some(
@@ -46,5 +54,4 @@ export function validateConfig(value: unknown): VoiceConfig {
 				)))
 	)
 		throw new Error("Invalid voice configuration")
-	return config as VoiceConfig
 }

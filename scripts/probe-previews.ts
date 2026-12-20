@@ -1,4 +1,5 @@
-import { voices as catalog } from "../src/speech/catalog.ts"
+import { voices as catalog } from "@/speech/catalog.ts"
+
 import { pageScript } from "./page-script.ts"
 import {
 	chromeExtensionId,
@@ -21,15 +22,15 @@ for (const browser of ["chrome", "firefox"]) {
 }
 // Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
 const view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
-const requests: string[] = []
+const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []
 const requestUrls = new Map<string, string>()
-const retried: string[] = []
+const retried: Array<string> = []
 const waitFor = (expression: string, accept: (value: string) => boolean) =>
 	poll(() => view.evaluate<string>(expression), accept, 30)
 
-interface PreviewAudioObservation {
-	__previewFailures: { url: string; error: string; media?: string }[]
+type PreviewAudioObservation = {
+	__previewFailures: Array<{ url: string; error: string; media?: string }>
 	__previewAudio?: HTMLAudioElement
 }
 
@@ -47,7 +48,7 @@ function installPreviewAudioObservation() {
 					probe.__previewFailures.push({
 						url: audio.currentSrc,
 						error: String(error),
-						...(audio.error ? { media: audio.error.message } : {}),
+						...(audio.error ? { media: audio.error.message } : undefined),
 					})
 					throw error
 				})
@@ -86,7 +87,7 @@ try {
 	await view.cdp("Page.addScriptToEvaluateOnNewDocument", {
 		source: pageScript(installPreviewAudioObservation),
 	})
-	const exceptions: string[] = []
+	const exceptions: Array<string> = []
 	view.addEventListener("Runtime.exceptionThrown", (event: any) => {
 		exceptions.push(JSON.stringify(event.data.exceptionDetails))
 	})
@@ -144,13 +145,16 @@ try {
 		const duration = await view.evaluate<number>("globalThis.__previewAudio.duration")
 		if (!Number.isFinite(duration) || duration < 2 || duration > 30)
 			throw new Error(`Invalid preview duration for ${voice.id}: ${duration}`)
-		if (!requests.includes(voice.previewUrl!)) throw new Error("Expected pinned preview URL was not requested")
+		const previewUrl = voice.previewUrl
+		if (!previewUrl || !requests.includes(previewUrl)) throw new Error("Expected pinned preview URL was not requested")
 		if (voice === voices[0]) {
 			const unchanged = await view.evaluate<boolean>(pageScript(previewSurvivesFilter, selector))
 			if (!unchanged) throw new Error("Filtering interrupted or rebuilt the playing preview")
 		}
 	}
-	const lastSelector = `[data-voice="${voices.at(-1)!.id}"] [data-action="preview"]`
+	const lastVoice = voices.at(-1)
+	if (!lastVoice) throw new Error("No catalog previews are available to verify")
+	const lastSelector = `[data-voice="${lastVoice.id}"] [data-action="preview"]`
 	await view.evaluate(`document.querySelector(${JSON.stringify(lastSelector)}).click()`)
 	await waitFor(pageScript(previewState, lastSelector), (value) => value === "false")
 	if (requests.some((url) => !voices.some((voice) => voice.previewUrl === url)))
@@ -162,8 +166,10 @@ try {
 		uploadThroughput: 0,
 	})
 	await view.cdp("Network.setCacheDisabled", { cacheDisabled: true })
+	const firstVoice = voices[0]
+	if (!firstVoice) throw new Error("No catalog previews are available to verify")
 	await view.cdp("Runtime.evaluate", {
-		expression: `document.querySelector(${JSON.stringify(`[data-voice="${voices[0]!.id}"] [data-action="preview"]`)}).click()`,
+		expression: `document.querySelector(${JSON.stringify(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)}).click()`,
 		userGesture: true,
 	})
 	await waitFor("document.querySelector('#status').textContent", (value) => value.includes("Preview unavailable"))

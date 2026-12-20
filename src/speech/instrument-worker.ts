@@ -1,6 +1,6 @@
 import { instrumentModel } from "./instrument.ts"
 
-self.onmessage = ({ data }: MessageEvent<unknown>) => {
+self.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
 	try {
 		if (!(data instanceof ArrayBuffer)) throw new Error("Invalid voice model")
 		const result = instrumentModel(data)
@@ -8,4 +8,4 @@ self.onmessage = ({ data }: MessageEvent<unknown>) => {
 	} catch (error) {
 		self.postMessage({ ok: false, error: error instanceof Error ? error.message : "Voice preparation failed" })
 	}
-}
+})

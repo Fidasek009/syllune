@@ -23,8 +23,8 @@ const requiredFiles = [
 
 // Verify deliverables, not approval labels. Model/preview questions live in
 // docs/licensing.md; passing this check does not resolve them or certify rights.
-export async function inspectLicenseMaterials(root = process.cwd()): Promise<string[]> {
-	const errors: string[] = []
+export async function inspectLicenseMaterials(root = process.cwd()): Promise<Array<string>> {
+	const errors: Array<string> = []
 	async function checkFile(path: string, sha256?: string) {
 		if (path.startsWith("/") || path.split(/[\\/]/).includes("..")) throw new Error("Invalid source path")
 		const file = Bun.file(join(root, path))
@@ -32,12 +32,22 @@ export async function inspectLicenseMaterials(root = process.cwd()): Promise<str
 			errors.push(`Missing license/source material: ${path}`)
 			return
 		}
-		if (sha256 && new Bun.CryptoHasher("sha256").update(await file.arrayBuffer()).digest("hex") !== sha256)
+		if (
+			sha256 !== undefined &&
+			sha256 !== "" &&
+			new Bun.CryptoHasher("sha256").update(await file.arrayBuffer()).digest("hex") !== sha256
+		)
 			errors.push(`Source checksum mismatch: ${path}`)
 	}
 	for (const path of requiredFiles) await checkFile(path)
-	const provenance = await Bun.file(join(root, "vendor/source/provenance.json")).json()
-	const pkg = await Bun.file(join(root, "package.json")).json()
+	const provenance = (await Bun.file(join(root, "vendor/source/provenance.json")).json()) as Record<
+		string,
+		{ version?: string; archive?: string; sha256?: string } | undefined
+	>
+	const pkg = (await Bun.file(join(root, "package.json")).json()) as {
+		dependencies?: Record<string, string>
+		devDependencies?: Record<string, string>
+	}
 	for (const [id, name] of [
 		["spellophone", "@spelling-creator/spellophone"],
 		["espeakNg", null],
@@ -46,20 +56,26 @@ export async function inspectLicenseMaterials(root = process.cwd()): Promise<str
 		["pdfJs", "pdfjs-dist"],
 	] as const) {
 		const source = provenance[id]
-		if (!source?.version) throw new Error(`Missing source provenance: ${id}`)
-		if (name && (pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]) !== source.version)
+		if (source?.version === undefined || source.version === "") throw new Error(`Missing source provenance: ${id}`)
+		if (name !== null && (pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]) !== source.version)
 			errors.push(`Update source materials for ${name}: dependency and provenance versions differ`)
 		if (id === "spellophone" || id === "espeakNg" || id === "wxt") {
-			if (!/^[a-z0-9-]+\.tar\.gz$/.test(source.archive) || !/^[a-f0-9]{64}$/.test(source.sha256))
+			if (!/^[a-z0-9-]+\.tar\.gz$/.test(source.archive ?? "") || !/^[a-f0-9]{64}$/.test(source.sha256 ?? ""))
 				throw new Error(`Invalid source archive provenance: ${id}`)
-			await checkFile(`vendor/source/${source.archive}`, source.sha256)
+			await checkFile(`vendor/source/${source.archive ?? ""}`, source.sha256)
 		}
 	}
-	const sources = await Bun.file(join(root, "vendor/source/remote-sources.json")).json()
+	const sources = (await Bun.file(join(root, "vendor/source/remote-sources.json")).json()) as {
+		preservedRecipes?: Array<{ path?: string; sha256?: string }>
+	}
 	if (!Array.isArray(sources.preservedRecipes) || sources.preservedRecipes.length === 0)
 		throw new Error("Missing supplier build recipes")
 	for (const recipe of sources.preservedRecipes) {
-		if (!recipe.path?.startsWith("vendor/source/recipes/") || !/^[a-f0-9]{64}$/.test(recipe.sha256))
+		if (
+			recipe.path === undefined ||
+			!recipe.path.startsWith("vendor/source/recipes/") ||
+			!/^[a-f0-9]{64}$/.test(recipe.sha256 ?? "")
+		)
 			throw new Error("Invalid supplier build recipe")
 		await checkFile(recipe.path, recipe.sha256)
 	}

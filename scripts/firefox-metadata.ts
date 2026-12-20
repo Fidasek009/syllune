@@ -1,6 +1,6 @@
+import { productName } from "@/extension/brand"
 import { join } from "node:path"
 
-import { productName } from "../src/extension/brand"
 import { buildVersion, parseVersion } from "./release-version"
 
 function section(markdown: string, heading: string) {

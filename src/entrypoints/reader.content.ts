@@ -1,8 +1,6 @@
 import { defineContentScript } from "#imports"
-import { browser } from "wxt/browser"
-
-import { isExtensionBackgroundSender, isExtensionPageSender } from "../extension/sender.ts"
-import { createReaderDispatcher } from "../reading/dispatch.ts"
+import { isExtensionBackgroundSender, isExtensionPageSender } from "@/extension/sender.ts"
+import { createReaderDispatcher } from "@/reading/dispatch.ts"
 import {
 	captureContinuation,
 	captureDocument,
@@ -10,35 +8,41 @@ import {
 	type ReadingDocument,
 	type ReadingPoint,
 	sourceRange,
-} from "../reading/document.ts"
-import { currentWordHighlight, paintReaderHighlight } from "../reading/layout.ts"
-import { isStartReadingMessage, readingMessages, sourceChangedMessage } from "../reading/messages.ts"
-import { isEmbeddedPdfUrl } from "../reading/pdf-embed.ts"
-import { captureWebSelection } from "../reading/selection.ts"
-import { ReaderSession } from "../reading/session.ts"
+} from "@/reading/document.ts"
+import { currentWordHighlight, paintReaderHighlight } from "@/reading/layout.ts"
+import { isStartReadingMessage, readingMessages, sourceChangedMessage } from "@/reading/messages.ts"
+import { isEmbeddedPdfUrl } from "@/reading/pdf-embed.ts"
+import { captureWebSelection } from "@/reading/selection.ts"
+import { ReaderSession } from "@/reading/session.ts"
+import { browser } from "wxt/browser"
 
-import currentWordStyle from "../reading/current-word.css?inline"
-import frameStyle from "../reading/frame.css?inline"
-import playerFrameStyle from "../reading/player-frame.css?inline"
+import currentWordStyle from "@/reading/current-word.css?inline"
+import frameStyle from "@/reading/frame.css?inline"
+import playerFrameStyle from "@/reading/player-frame.css?inline"
+
+const navigationPollMs = 300
+
+function pageAddress() {
+	return `${location.origin}${location.pathname}${location.search}`
+}
+
+/** A text-free wrapper page can still carry the PDF in its viewer frame. */
+function embeddedPdf() {
+	for (const candidate of document.querySelectorAll("iframe")) if (isEmbeddedPdfUrl(candidate.src)) return candidate.src
+	return undefined
+}
 
 export default defineContentScript({
 	registration: "runtime",
 	main(ctx) {
-		const scope = globalThis as { __readAloudInstalled?: boolean }
-		if (scope.__readAloudInstalled) return
-		scope.__readAloudInstalled = true
+		if (window.readAloudInstalled) return
+		window.readAloudInstalled = true
 		const session = new ReaderSession<ReadingDocument>()
 		const playerOrigin = new URL(browser.runtime.getURL("/")).origin
 		let host: HTMLDivElement | undefined
 		let frame: HTMLIFrameElement | undefined
 		let continuationPoint: ReadingPoint | undefined
 		let extensionPoint: ReadingPoint | undefined
-		const pageAddress = () => `${location.origin}${location.pathname}${location.search}`
-		/** A text-free wrapper page can still carry the PDF in its viewer frame. */
-		const embeddedPdf = () => {
-			for (const frame of document.querySelectorAll("iframe")) if (isEmbeddedPdfUrl(frame.src)) return frame.src
-			return undefined
-		}
 		let sourceUrl = pageAddress()
 		let navigationTimer: ReturnType<typeof setInterval> | undefined
 		const key = currentWordHighlight
@@ -95,13 +99,14 @@ export default defineContentScript({
 				paintReaderHighlight(session.source ? sourceRange(session.source, start, end) : null)
 			},
 		})
+		// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 		const onMessage: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message: unknown, sender) => {
-			if (!message || typeof message !== "object" || !("type" in message)) return
+			if (message == null || typeof message !== "object" || !("type" in message)) return undefined
 			const background = isExtensionBackgroundSender(sender, browser.runtime.id, browser.runtime.getURL("/"))
 			const player = isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), ["/player.html"])
 			if (isStartReadingMessage(message) && background) {
 				try {
-					if (message.reveal === true && frame?.isConnected) {
+					if (message.reveal && frame?.isConnected) {
 						frame.focus()
 						return Promise.resolve({ ok: true })
 					}
@@ -133,7 +138,7 @@ export default defineContentScript({
 					document.documentElement.append(host, wordStyle, hostStyle)
 					navigationTimer = setInterval(() => {
 						if (pageAddress() !== sourceUrl) close()
-					}, 300)
+					}, navigationPollMs)
 					return Promise.resolve({ ok: true })
 				} catch (error) {
 					const pdf =
@@ -151,14 +156,14 @@ export default defineContentScript({
 				close()
 				return Promise.resolve({ ok: true })
 			}
-			if (message.type !== readingMessages.reader || (!background && !player)) return
+			if (message.type !== readingMessages.reader || (!background && !player)) return undefined
 			return dispatch(message)
 		}
 		browser.runtime.onMessage.addListener(onMessage)
 		ctx.addEventListener(window, "pagehide", close)
 		ctx.onInvalidated(() => {
 			browser.runtime.onMessage.removeListener(onMessage)
-			scope.__readAloudInstalled = false
+			window.readAloudInstalled = false
 			close()
 		})
 	},

@@ -1,9 +1,8 @@
+import type { SpeechClip } from "@/speech/protocol.ts"
+
+import { SpeechTextError } from "@/speech/errors.ts"
+import { synthesizeWithRecovery } from "@/speech/recovery.ts"
 import { expect, test } from "bun:test"
-
-import type { SpeechClip } from "../src/speech/protocol.ts"
-
-import { SpeechTextError } from "../src/speech/errors.ts"
-import { synthesizeWithRecovery } from "../src/speech/recovery.ts"
 
 const clip = (text: string): SpeechClip => ({
 	pcm: Float32Array.of(0.1, 0.2),

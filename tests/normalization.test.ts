@@ -1,7 +1,6 @@
+import { normalizeDocument } from "@/reading/normalize.ts"
+import { selectionBounds, sliceDocument } from "@/reading/selection.ts"
 import { expect, test } from "bun:test"
-
-import { normalizeDocument } from "../src/reading/normalize.ts"
-import { selectionBounds, sliceDocument } from "../src/reading/selection.ts"
 
 test("PDF selection follows late text-layer binding through normalization and slicing", () => {
 	const values = ["nev-", "ertheless"]
@@ -14,21 +13,41 @@ test("PDF selection follows late text-layer binding through normalization and sl
 	const canonical = normalizeDocument({ text: "nev-\nertheless", runs }, true)
 	const scope = sliceDocument(canonical, 0, canonical.text.length)
 	const nodes = values.map((data) => ({ data, isConnected: true }) as Text)
-	for (let index = 0; index < runs.length; index++) runs[index]!.node = nodes[index]!
-	const range = {
+	for (let index = 0; index < runs.length; index++) {
+		const run = runs[index]
+		const node = nodes[index]
+		if (!run || !node) throw new Error("Expected a run and text node for every value")
+		run.node = node
+	}
+	const firstNode = nodes[0]
+	const lastNode = nodes[1]
+	if (!firstNode || !lastNode) throw new Error("Expected two text nodes")
+	// selectionBounds only reads these Range fields.
+	const fields: Pick<
+		Range,
+		| "collapsed"
+		| "commonAncestorContainer"
+		| "startContainer"
+		| "startOffset"
+		| "endContainer"
+		| "endOffset"
+		| "intersectsNode"
+	> = {
 		collapsed: false,
-		startContainer: nodes[0],
+		commonAncestorContainer: firstNode,
+		startContainer: firstNode,
 		startOffset: 0,
-		endContainer: nodes[1],
+		endContainer: lastNode,
 		endOffset: 9,
 		intersectsNode: (node: Node) => nodes.includes(node as Text),
-	} as unknown as Range
+	}
+	const range = fields as Range
 	const canonicalSelection = selectionBounds(canonical, range)
 	expect(sliceDocument(canonical, canonicalSelection.start, canonicalSelection.end).text).toBe("nevertheless")
 	const scopeSelection = selectionBounds(scope, range)
 	expect(sliceDocument(scope, scopeSelection.start, scopeSelection.end).text).toBe("nevertheless")
-	expect(scope.runs[0]!.node).toBe(nodes[0]!)
-	expect(scope.runs[1]!.node).toBe(nodes[1]!)
+	expect(scope.runs[0]?.node).toBe(firstNode)
+	expect(scope.runs[1]?.node).toBe(lastNode)
 })
 
 test("a PDF span preserves inline compounds and joins line-end hyphenation", () => {
@@ -48,11 +67,15 @@ test("line-end hyphenation joins speech while source runs retain exact DOM chara
 	const values = ["Read in-", "frastructure and pre-exascale. co\u00adoperate.\nNext paragraph."]
 	const nodes = values.map((data) => ({ data }) as Text)
 	const raw = values.join("\n")
+	const firstNode = nodes[0]
+	const lastNode = nodes[1]
+	const firstValue = values[0]
+	if (!firstNode || !lastNode || !firstValue) throw new Error("Expected two values and text nodes")
 	const source = {
 		text: raw,
 		runs: [
-			{ node: nodes[0]!, from: 0, to: values[0]!.length, offset: 0 },
-			{ node: nodes[1]!, from: values[0]!.length + 1, to: raw.length, offset: 0 },
+			{ node: firstNode, from: 0, to: firstValue.length, offset: 0 },
+			{ node: lastNode, from: firstValue.length + 1, to: raw.length, offset: 0 },
 		],
 	}
 	const normalized = normalizeDocument(source)
@@ -66,7 +89,7 @@ test("line-end hyphenation joins speech while source runs retain exact DOM chara
 	const scope = normalizeDocument(sliceDocument(source, from, to), true)
 	expect(scope.text).toBe("infrastructure and pre-exascale")
 	expect(scope.runs[0]?.offset).toBe(5)
-	expect(scope.runs.at(-1)?.node).toBe(nodes[1]!)
+	expect(scope.runs.at(-1)?.node).toBe(nodes[1])
 })
 
 test("PDF layout line breaks become spaces, with page breaks, genuine hyphens and domain dots intact", () => {

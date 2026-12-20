@@ -12,44 +12,45 @@ function wordSegmenter(locale?: string): Intl.Segmenter {
 }
 
 /** eSpeak positions count Unicode code points, not JavaScript UTF-16 units. */
-export interface SourceWord {
+export type SourceWord = {
 	start: number
 	end: number
 }
 
 /** Source spans are ordered; phonemizer events may revisit earlier positions. */
-function containingWord<T extends SourceWord>(words: readonly T[], offset: number): T | undefined {
+function containingWord<T extends SourceWord>(words: ReadonlyArray<T>, offset: number): T | undefined {
 	let low = 0
 	let high = words.length
 	while (low < high) {
 		const middle = (low + high) >>> 1
-		if (words[middle]!.end <= offset) low = middle + 1
+		const candidate = words[middle]
+		if (!candidate || candidate.end <= offset) low = middle + 1
 		else high = middle
 	}
 	const word = words[low]
 	return word && word.start <= offset ? word : undefined
 }
 
-export interface PhonemeEvent {
+export type PhonemeEvent = {
 	type: string
 	textPosition: number
 	length: number
 	phoneme?: string
 }
 
-export interface SpeechTokens {
-	ids: number[]
-	words: (SourceWord | null)[]
-	symbols: string[]
+export type SpeechTokens = {
+	ids: Array<number>
+	words: Array<SourceWord | null>
+	symbols: Array<string>
 }
 
 /** Shared Piper framing/padding; absent symbols never acquire a padding token. */
-function tokenBuilder(idMap: Readonly<Record<string, readonly number[]>>) {
+function tokenBuilder(idMap: Readonly<Record<string, ReadonlyArray<number>>>) {
 	const tokens: SpeechTokens = { ids: [], words: [], symbols: [] }
 	const append = (symbol: string, word: SourceWord | null): boolean => {
 		if (!Object.hasOwn(idMap, symbol)) return false
-		const ids = idMap[symbol]!
-		if (!ids.length || ids.some((id) => !Number.isSafeInteger(id) || id < 0))
+		const ids = idMap[symbol]
+		if (!ids?.length || ids.some((id) => !Number.isSafeInteger(id) || id < 0))
 			throw new Error("Invalid voice phoneme map")
 		tokens.symbols.push(symbol)
 		for (const id of ids) {
@@ -71,7 +72,7 @@ function tokenBuilder(idMap: Readonly<Record<string, readonly number[]>>) {
 	return {
 		tokens,
 		padded,
-		finish() {
+		finish: () => {
 			required("$", null)
 			return tokens
 		},
@@ -81,15 +82,15 @@ function tokenBuilder(idMap: Readonly<Record<string, readonly number[]>>) {
 /** Keep the phonemizer's contextual pronunciation and original word spans together. */
 export function tokenizeEvents(
 	text: string,
-	events: readonly PhonemeEvent[],
-	idMap: Readonly<Record<string, readonly number[]>>,
-	replacements: Readonly<Record<string, readonly string[]>> = {},
+	events: ReadonlyArray<PhonemeEvent>,
+	idMap: Readonly<Record<string, ReadonlyArray<number>>>,
+	replacements: Readonly<Record<string, ReadonlyArray<string>>> = {},
 ): SpeechTokens {
 	const offsets = [0]
-	for (const character of text) offsets.push(offsets.at(-1)! + character.length)
+	for (const character of text) offsets.push((offsets.at(-1) ?? 0) + character.length)
 	// Use ICU word boundaries for scripts without spaces as well as English/Czech.
 	// Adjacent hyphenated parts form one written compound; inline dots do not.
-	const lexical: (SourceWord & { compound: boolean })[] = []
+	const lexical: Array<SourceWord & { compound: boolean }> = []
 	for (const part of wordSegmenter().segment(text)) {
 		if (!part.isWordLike) continue
 		const last = lexical.at(-1)
@@ -143,20 +144,21 @@ export function tokenizeEvents(
 	return finish()
 }
 
-export interface WordTiming extends SourceWord {
+export type WordTiming = {
 	from: number
 	to: number
-}
+} & SourceWord
 
 /** Timings come from predicted acoustic frames, never text-length estimates. */
 export function alignWords(tokens: SpeechTokens, durations: ArrayLike<number>, sampleRate: number, hopLength = 256) {
 	if (tokens.ids.length !== durations.length || !(sampleRate > 0) || !(hopLength > 0))
 		throw new Error("Invalid alignment dimensions")
-	const timings: WordTiming[] = []
+	const timings: Array<WordTiming> = []
 	let frames = 0
 	for (let index = 0; index < durations.length; index++) {
-		const duration = durations[index]!
-		if (!Number.isSafeInteger(duration) || duration < 0) throw new Error("Invalid acoustic duration")
+		const duration = durations[index]
+		if (duration === undefined || !Number.isSafeInteger(duration) || duration < 0)
+			throw new Error("Invalid acoustic duration")
 		const from = (frames * hopLength) / sampleRate
 		frames += duration
 		const to = (frames * hopLength) / sampleRate
@@ -172,7 +174,7 @@ export function alignWords(tokens: SpeechTokens, durations: ArrayLike<number>, s
 /** Grapheme models use original character spans, with acoustic durations as usual. */
 export function tokenizeText(
 	text: string,
-	idMap: Readonly<Record<string, readonly number[]>>,
+	idMap: Readonly<Record<string, ReadonlyArray<number>>>,
 	locale: string,
 ): SpeechTokens {
 	const { padded, finish } = tokenBuilder(idMap)

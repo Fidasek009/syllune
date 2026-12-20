@@ -125,14 +125,14 @@ async function check(
 		() => evaluate<ReturnType<typeof pdfReady>>(pageScript(pdfReady)),
 		(state) => state.ready,
 	)
-	const pdf = await evaluate(pageScript(checkContinuousPdf))
+	const continuousPdf = await evaluate(pageScript(checkContinuousPdf))
 	const evidence = {
 		checkedAt: new Date().toISOString(),
 		browser,
 		browserVersion,
 		web,
 		entry,
-		pdf,
+		pdf: continuousPdf,
 		limitations: "Fixture extraction and routing, not synthesis or target-device latency.",
 	}
 	await Bun.write(
@@ -185,7 +185,7 @@ try {
 			const response = await fetch(endpoint + path, {
 				method,
 				headers: { "Content-Type": "application/json" },
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 				signal: AbortSignal.timeout(30_000),
 			})
 			const result = (await response.json()) as { value: T }
@@ -231,5 +231,5 @@ try {
 		}
 	}
 } finally {
-	server.stop(true)
+	await server.stop(true)
 }

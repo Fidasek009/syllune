@@ -1,21 +1,20 @@
+import { localKeys } from "@/extension/storage.ts"
+import { nativeSpeechAudio } from "@/playback/audio.ts"
+import { PlaybackController } from "@/playback/controller.ts"
+import { playbackCopy } from "@/playback/copy.ts"
+import { bindMediaSession } from "@/playback/media-session.ts"
+import { parentReaderHost } from "@/reading/bridge.ts"
+import { isReaderResponse, type ReaderCommand, type ReaderResponse } from "@/reading/host.ts"
+import { readerMaxHeight } from "@/reading/layout.ts"
+import { isSourceChangedMessage, readerMessage } from "@/reading/messages.ts"
+import { compareVoices, getVoice, languageLabel, qualityLabel, voices } from "@/speech/catalog.ts"
+import { SpeechClient } from "@/speech/client.ts"
+import { firstAudioPerformance, firstBufferPerformance } from "@/speech/diagnostics.ts"
+import { SpeechError, SpeechTextError } from "@/speech/errors.ts"
+import { sendSpeechHost } from "@/speech/host-protocol.ts"
+import { isVoiceChange } from "@/speech/protocol.ts"
+import { type Choice, choiceMenu } from "@/ui/choice-menu.ts"
 import { browser } from "wxt/browser"
-
-import { localKeys } from "../../extension/storage.ts"
-import { nativeSpeechAudio } from "../../playback/audio.ts"
-import { PlaybackController } from "../../playback/controller.ts"
-import { playbackCopy } from "../../playback/copy.ts"
-import { bindMediaSession } from "../../playback/media-session.ts"
-import { parentReaderHost } from "../../reading/bridge.ts"
-import { isReaderResponse, type ReaderCommand, type ReaderResponse } from "../../reading/host.ts"
-import { readerMaxHeight } from "../../reading/layout.ts"
-import { isSourceChangedMessage, readerMessage } from "../../reading/messages.ts"
-import { compareVoices, getVoice, languageLabel, qualityLabel, voices } from "../../speech/catalog.ts"
-import { SpeechClient } from "../../speech/client.ts"
-import { firstAudioPerformance, firstBufferPerformance } from "../../speech/diagnostics.ts"
-import { SpeechError, SpeechTextError } from "../../speech/errors.ts"
-import { sendSpeechHost } from "../../speech/host-protocol.ts"
-import { isVoiceChange } from "../../speech/protocol.ts"
-import { type Choice, choiceMenu } from "../../ui/choice-menu.ts"
 import "./style.css"
 
 const session = location.hash.slice(1)
@@ -26,24 +25,28 @@ const currentTab = canReadCurrentTab ? browser.tabs.getCurrent().catch(() => und
 async function send(command: ReaderCommand): Promise<ReaderResponse> {
 	const request = { ...command, session }
 	const tab = await currentTab
-	const response: unknown = readerHost
-		? await readerHost(request)
-		: tab?.id === undefined
-			? await browser.runtime.sendMessage(readerMessage(request))
-			: await browser.tabs.sendMessage(tab.id, readerMessage(request), { frameId: 0 })
+	let response: unknown
+	if (readerHost) response = await readerHost(request)
+	else if (tab?.id === undefined) response = await browser.runtime.sendMessage(readerMessage(request))
+	else response = await browser.tabs.sendMessage(tab.id, readerMessage(request), { frameId: 0 })
 	if (!isReaderResponse(command, response))
 		throw new SpeechError("transport", "The page did not respond. Press Play to try again.")
 	return response
 }
-const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!
+function element<T extends Element>(selector: string): T {
+	const found = document.querySelector<T>(selector)
+	if (!found) throw new Error(`Player control is missing: ${selector}`)
+	return found
+}
+const button = (id: string) => element<HTMLButtonElement>(`#${id}`)
 const play = button("play"),
 	previous = button("previous"),
 	next = button("next"),
 	rate = button("rate")
-const speed = document.querySelector<HTMLInputElement>("#speed")!
-const speedLevel = document.querySelector<HTMLOutputElement>("#speed-level")!
+const speed = element<HTMLInputElement>("#speed")
+const speedLevel = element<HTMLOutputElement>("#speed-level")
 const voiceButton = button("voice")
-const voiceMenuElement = document.querySelector<HTMLDivElement>("#voice-menu")!
+const voiceMenuElement = element<HTMLDivElement>("#voice-menu")
 const voiceMenu = choiceMenu<string>({
 	button: voiceButton,
 	menu: voiceMenuElement,
@@ -52,24 +55,24 @@ const voiceMenu = choiceMenu<string>({
 		restart(value)
 	},
 })
-const status = document.querySelector<HTMLSpanElement>("#status")!
-const bar = document.querySelector<HTMLDivElement>("#bar")!
-const playback = document.querySelector<HTMLDivElement>("#playback")!
-const statusContainer = document.querySelector<HTMLDivElement>("#message")!
-const setup = document.querySelector<HTMLAnchorElement>("#setup")!
-const volume = document.querySelector<HTMLInputElement>("#volume")!
-const volumePanel = document.querySelector<HTMLDivElement>("#volume-panel")!
-const speedPanel = document.querySelector<HTMLDivElement>("#speed-panel")!
+const status = element<HTMLSpanElement>("#status")
+const bar = element<HTMLDivElement>("#bar")
+const playback = element<HTMLDivElement>("#playback")
+const statusContainer = element<HTMLDivElement>("#message")
+const setup = element<HTMLAnchorElement>("#setup")
+const volume = element<HTMLInputElement>("#volume")
+const volumePanel = element<HTMLDivElement>("#volume-panel")
+const speedPanel = element<HTMLDivElement>("#speed-panel")
 // The reader frame is sized to the bar, so an open menu has to grow it like a panel.
 const panels = [
 	[speedPanel, rate],
 	[volumePanel, button("sound")],
 	[voiceMenuElement, voiceButton],
-] satisfies [HTMLElement, HTMLElement][]
-const volumeLevel = document.querySelector<HTMLOutputElement>("#volume-level")!
+] satisfies Array<[HTMLElement, HTMLElement]>
+const volumeLevel = element<HTMLOutputElement>("#volume-level")
 let checkingVoices = true,
 	hasVoices = false,
-	voiceChoices: readonly Choice[] = [],
+	voiceChoices: ReadonlyArray<Choice> = [],
 	voiceRevision = 0,
 	highlightFrame = 0
 let firstBufferMs: number | undefined
@@ -89,9 +92,9 @@ const controller = new PlaybackController(engine, nativeSpeechAudio, {
 		if (record) void browser.storage.local.set({ [localKeys.lastSpeechPerformance]: record })
 	},
 	extend: async (offset) => {
-		const next = await send({ command: "extend", offset })
-		if (!("text" in next)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
-		return next
+		const response = await send({ command: "extend", offset })
+		if (!("text" in response)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
+		return response
 	},
 })
 const mediaControls = bindMediaSession(navigator.mediaSession, {
@@ -116,21 +119,20 @@ function updateControls() {
 	const ended = state.kind === "ended",
 		failed = state.kind === "failed"
 	const awaitingGesture = state.kind === "ready" && state.intent === "gesture"
-	mediaControls.update(
-		controller.closed || !hasVoices || failed
-			? "none"
-			: playing || (state.kind === "preparing" && state.intent === "play")
-				? "playing"
-				: "paused",
-	)
+	let mediaState: MediaSessionPlaybackState
+	if (controller.closed || !hasVoices || failed) mediaState = "none"
+	else if (playing || (state.kind === "preparing" && state.intent === "play")) mediaState = "playing"
+	else mediaState = "paused"
+	mediaControls.update(mediaState)
 	if (playing && !highlightFrame) highlightFrame = requestAnimationFrame(highlight)
 	else if (!playing && highlightFrame) {
 		cancelAnimationFrame(highlightFrame)
 		highlightFrame = 0
 	}
-	document.querySelector("#play-icon")!.setAttribute("d", playing ? "M8 5v14M16 5v14" : "m8 5 11 7-11 7z")
-	play.setAttribute("aria-label", playing ? "Pause" : "Play")
-	play.title = play.getAttribute("aria-label")!
+	element("#play-icon").setAttribute("d", playing ? "M8 5v14M16 5v14" : "m8 5 11 7-11 7z")
+	const playLabel = playing ? "Pause" : "Play"
+	play.setAttribute("aria-label", playLabel)
+	play.title = playLabel
 	play.disabled = !hasVoices || busy
 	previous.disabled = !hasVoices || busy || !controller.canPrevious
 	next.disabled = !hasVoices || busy || !controller.canNext
@@ -149,24 +151,21 @@ function updateControls() {
 	button("close").title = hasVoices ? "Stop reading" : "Close"
 	button("close").setAttribute("aria-label", button("close").title)
 	setup.hidden = hasVoices || (checkingVoices && !failed)
-	bar.dataset.view = hasVoices ? "playback" : setup.hidden ? "loading" : "setup"
+	let view: string
+	if (hasVoices) view = "playback"
+	else if (setup.hidden) view = "loading"
+	else view = "setup"
+	bar.dataset.view = view
 	const quiet = hasVoices && !busy && !awaitingGesture && !failed && !controller.skippedText
-	const copy =
-		!hasVoices && !checkingVoices
-			? "No voice downloaded."
-			: failed
-				? userError(state.error)
-				: busy
-					? playbackCopy.preparing
-					: ended
-						? `Finished${controller.skippedText ? ` · ${playbackCopy.skipped}` : ""}`
-						: awaitingGesture
-							? "Press Play to start listening."
-							: state.kind === "ready" && state.intent === "pause"
-								? "Paused"
-								: controller.skippedText
-									? playbackCopy.skipped
-									: "Reading"
+	let copy: string
+	if (!hasVoices && !checkingVoices) copy = "No voice downloaded."
+	else if (failed) copy = userError(state.error)
+	else if (busy) copy = playbackCopy.preparing
+	else if (ended) copy = `Finished${controller.skippedText ? ` · ${playbackCopy.skipped}` : ""}`
+	else if (awaitingGesture) copy = "Press Play to start listening."
+	else if (state.kind === "ready" && state.intent === "pause") copy = "Paused"
+	else if (controller.skippedText) copy = playbackCopy.skipped
+	else copy = "Reading"
 	announce(copy, quiet)
 	resizeBar()
 }
@@ -185,10 +184,13 @@ function resizeBar() {
 			panel.style.setProperty("--choice-available-height", `${Math.max(0, readerMaxHeight - top - 8)}px`)
 		height = panel.getBoundingClientRect().bottom + 12
 	}
+	let width = 400
+	if (hasVoices) width = 460
+	else if (checkingVoices) width = 320
 	void send({
 		command: "resize",
 		height: Math.ceil(height),
-		width: hasVoices ? 460 : checkingVoices ? 320 : 400,
+		width,
 	}).catch(() => {})
 }
 for (const [panel] of panels) panel.addEventListener("toggle", resizeBar)
@@ -198,7 +200,7 @@ for (const [panel, slider] of [
 	[volumePanel, volume],
 ] as const)
 	panel.addEventListener("toggle", (event) => {
-		if ((event as ToggleEvent).newState === "open") slider.focus()
+		if (event.newState === "open") slider.focus()
 	})
 window.addEventListener("blur", () => {
 	for (const [panel] of panels) if (panel.matches(":popover-open")) panel.hidePopover()
@@ -214,38 +216,33 @@ function updateVolume() {
 	volumeLevel.value = `${level}%`
 	volume.setAttribute("aria-valuetext", `${level} percent`)
 	button("sound").title = `Volume · ${level}%`
-	document
-		.querySelector("#sound-waves")!
-		.setAttribute(
-			"d",
-			level === 0
-				? "m16 9 6 6m0-6-6 6"
-				: level < 50
-					? "M15 8a6 6 0 0 1 0 8"
-					: "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
-		)
+	let waves: string
+	if (level === 0) waves = "m16 9 6 6m0-6-6 6"
+	else if (level < 50) waves = "M15 8a6 6 0 0 1 0 8"
+	else waves = "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"
+	element("#sound-waves").setAttribute("d", waves)
 }
-volume.oninput = updateVolume
-volume.onchange = () => void browser.storage.local.set({ [localKeys.volume]: Number(volume.value) })
+volume.addEventListener("input", updateVolume)
+volume.addEventListener("change", () => void browser.storage.local.set({ [localKeys.volume]: Number(volume.value) }))
 async function selectedText() {
 	const selection = await send({ command: "selection" })
 	if (!("text" in selection)) throw new SpeechTextError(playbackCopy.selectionUnavailable)
 	return selection
 }
 async function continuationText() {
-	const next = await send({ command: "continue" })
-	if (!("text" in next)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
-	return next
+	const response = await send({ command: "continue" })
+	if (!("text" in response)) throw new SpeechTextError(playbackCopy.continuationUnavailable)
+	return response
 }
-play.onclick = () => void controller.play(selectedText, continuationText)
-previous.onclick = () => void controller.step(-1)
-next.onclick = () => void controller.step(1)
-button("close").onclick = () => {
+play.addEventListener("click", () => void controller.play(selectedText, continuationText))
+previous.addEventListener("click", () => void controller.step(-1))
+next.addEventListener("click", () => void controller.step(1))
+button("close").addEventListener("click", () => {
 	voiceMenu.close()
 	controller.close()
 	mediaControls.dispose()
 	void send({ command: "close" }).catch(() => {})
-}
+})
 function updateSpeed() {
 	rate.textContent = `${Number(speed.value)}×`
 	rate.title = `Reading speed · ${rate.textContent}`
@@ -256,13 +253,13 @@ function updateSpeed() {
 function restart(voiceId: string) {
 	void controller.restart(voiceId, getVoice(voiceId).locale, Number(speed.value))
 }
-speed.oninput = () => {
+speed.addEventListener("input", () => {
 	updateSpeed()
 	controller.setSpeed(Number(speed.value))
-}
-speed.onchange = () => {
+})
+speed.addEventListener("change", () => {
 	void browser.storage.local.set({ [localKeys.speed]: Number(speed.value) })
-}
+})
 
 async function refreshVoices(
 	preferencesPromise = browser.storage.local.get([localKeys.voice, localKeys.speed, localKeys.volume]),
@@ -277,7 +274,7 @@ async function refreshVoices(
 	const previousChoice = voiceMenu.value
 	voiceChoices = voices
 		.filter((voice) => installed.has(voice.id))
-		.sort(compareVoices)
+		.toSorted(compareVoices)
 		.map((voice) => ({
 			value: voice.id,
 			label: `${voice.name} · ${qualityLabel(voice.quality)} · ${languageLabel(voice)}`,
@@ -317,7 +314,7 @@ async function voicesChanged(id: string, deleted: boolean) {
 browser.storage.onChanged.addListener((changes, area) => {
 	const change: unknown = changes[localKeys.voiceChange]?.newValue
 	if (area === "local" && isVoiceChange(change))
-		void voicesChanged(change.id, change.deleted).catch((error) => controller.fail(error))
+		void voicesChanged(change.id, change.deleted).catch((error: unknown) => controller.fail(error))
 })
 window.addEventListener("pagehide", () => {
 	controller.close()
