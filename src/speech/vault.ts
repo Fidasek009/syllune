@@ -17,13 +17,11 @@ export async function installedVoices(): Promise<Array<string>> {
 export async function readVoice(id: string): Promise<{ model: VoiceModel; config: VoiceConfig }> {
 	const voice = getVoice(id)
 	if (voice.unsupported) throw new SpeechError("voice", voice.unsupported)
-	const stored = await voiceOperation<StoredVoice | undefined>(
-		"readonly",
-		(store) => store.get(id) as IDBRequest<StoredVoice | undefined>,
-	)
+	const stored = await voiceOperation<StoredVoice | undefined>("readonly", (store) => store.get(id))
 	if (stored?.sourceHash !== voice.sha256) throw new SpeechError("voice", "Stored voice is missing or outdated")
 	try {
-		const config = validateConfig(stored.config)
+		validateConfig(stored.config)
+		const config = stored.config
 		const { model } = stored
 		let modelSize = 0
 		if (model instanceof Blob) modelSize = model.size
@@ -78,7 +76,9 @@ export async function downloadVoice(
 			})
 			if (new Uint8Array(await crypto.subtle.digest("SHA-256", configBytes)).toHex() !== voice.configHash)
 				throw new Error("Voice configuration integrity check failed")
-			const config = validateConfig(JSON.parse(new TextDecoder().decode(configBytes)))
+			const parsed: unknown = JSON.parse(new TextDecoder().decode(configBytes))
+			validateConfig(parsed)
+			const config = parsed
 			const bytes = await downloadBytes(voice.url, {
 				signal: abort,
 				bytes: voice.bytes,

@@ -1,18 +1,17 @@
-import { $ } from "bun"
-import { afterEach, expect, test } from "bun:test"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-
+import { catalogVoices as voices } from "@/speech/catalog.ts"
+import delivery from "@/speech/previews.json"
 import {
 	currentPreview,
 	previewLicenseEvidence,
 	type PreviewRecord,
 	previewText,
 	selectPreviewVoices,
-} from "../scripts/voice-preview-catalog.ts"
-import { catalogVoices as voices } from "../src/speech/catalog.ts"
-import delivery from "../src/speech/previews.json"
-import originals from "../voice-previews/catalog.json"
+} from "@@/scripts/voice-preview-catalog.ts"
+import originals from "@@/voice-previews/catalog.json"
+import { $ } from "bun"
+import { afterEach, expect, test } from "bun:test"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 const roots: Array<string> = []
 afterEach(async () => {
@@ -50,24 +49,31 @@ test("preview production covers every catalog model, language and quality withou
 		expect(previewText(voice).length).toBeGreaterThan(20)
 		expect(previewLicenseEvidence(voice).cardSha256).toMatch(/^[a-f0-9]{64}$/)
 	}
-	const english = previewText(voices.find((voice) => voice.locale === "en-US")!)
+	const englishVoice = voices.find((voice) => voice.locale === "en-US")
+	const firstVoice = voices[0]
+	if (!englishVoice || !firstVoice) throw new Error("Expected English and first catalog voices")
+	const english = previewText(englishVoice)
 	for (const voice of selected.filter((candidate) => !candidate.locale.startsWith("en-")))
 		expect(previewText(voice)).not.toBe(english)
-	expect(() => previewText({ ...voices[0]!, locale: "zu-ZA" })).toThrow("Missing original preview text")
+	expect(() => previewText({ ...firstVoice, locale: "zu-ZA" })).toThrow("Missing original preview text")
 })
 
 test("explicit subsets include multispeaker and unsupported models without changing catalog truth", () => {
 	const ids = ["de_DE-mls-medium", "he_IL-saspeech-medium", "fr_FR-siwis-low"]
-	expect(selectPreviewVoices([...ids, ids[0]!]).map((voice) => voice.id)).toEqual(ids)
+	const firstId = ids[0]
+	const firstVoice = voices[0]
+	if (!firstId || !firstVoice) throw new Error("Expected preview ids and a first catalog voice")
+	expect(selectPreviewVoices([...ids, firstId]).map((voice) => voice.id)).toEqual(ids)
 	expect(() => selectPreviewVoices([])).toThrow("Select --all")
-	expect(() => selectPreviewVoices(["--all", ids[0]!])).toThrow("Select --all")
+	expect(() => selectPreviewVoices(["--all", firstId])).toThrow("Select --all")
 	expect(() => selectPreviewVoices(["not-a-model"])).toThrow("Unknown preview model")
-	expect(() => selectPreviewVoices([`${ids[0]}#2`])).toThrow("Unknown preview model")
-	expect(previewLicenseEvidence(voices[0]!).note).toContain("not publication clearance")
+	expect(() => selectPreviewVoices([`${firstId}#2`])).toThrow("Unknown preview model")
+	expect(previewLicenseEvidence(firstVoice).note).toContain("not publication clearance")
 })
 
 test("resume verifies actual recording bytes and exact recipe before skipping work", async () => {
-	const voice = voices[0]!
+	const voice = voices[0]
+	if (!voice) throw new Error("Expected a first catalog voice")
 	const root = join(tmpdir(), `read-aloud-preview-${crypto.randomUUID()}`)
 	roots.push(root)
 	const bytes = new TextEncoder().encode("recording fixture")

@@ -1,4 +1,3 @@
-import type {} from "@/reading/bridge.ts"
 import type { browser as Browser } from "wxt/browser"
 
 import { pageScript } from "./page-script.ts"

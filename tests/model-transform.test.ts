@@ -1,8 +1,7 @@
+import { instrumentInWorker } from "@/speech/instrument-client.ts"
+import { instrumentModel, splitVoice } from "@/speech/instrument.ts"
 import { expect, test } from "bun:test"
 import { parse } from "protobufjs"
-
-import { instrumentInWorker } from "../src/speech/instrument-client.ts"
-import { instrumentModel, splitVoice } from "../src/speech/instrument.ts"
 
 const schema = parse(await Bun.file(new URL("../vendor/onnx/onnx.proto3", import.meta.url)).text()).root
 const Model = schema.lookupType("onnx.ModelProto")
@@ -180,10 +179,15 @@ test("cancelling voice preparation terminates its worker without saving a result
 	const worker = {
 		postMessage: () => {},
 		addEventListener: () => {},
+		removeEventListener: () => {},
+		dispatchEvent: () => true,
+		onerror: null,
+		onmessage: null,
+		onmessageerror: null,
 		terminate: () => {
 			terminated = true
 		},
-	} as unknown as Worker
+	} as Worker
 	const preparation = instrumentInWorker(new ArrayBuffer(8), controller.signal, () => worker)
 	controller.abort()
 	await expect(preparation).rejects.toMatchObject({ name: "AbortError" })

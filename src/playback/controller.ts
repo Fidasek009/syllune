@@ -379,21 +379,18 @@ export class PlaybackController {
 		audio.volume = this.volume
 		audio.playbackRate = this.speed
 		const playing = { ...item, audio }
-		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
-		audio.onerror = () => {
+		audio.addEventListener("error", () => {
 			if (current === this.epoch) this.fail(new SpeechTextError("Audio could not play. Press Play to try again."))
-		}
-		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
-		audio.onplaying = () => {
+		})
+		audio.addEventListener("playing", () => {
 			if (current !== this.epoch || this.active !== playing) return
 			if (!this.measuredAudio) {
 				this.measuredAudio = true
 				this.events.firstAudio(this.engine.diagnostics, this.now() - this.began)
 			}
 			this.changed()
-		}
-		// eslint-disable-next-line unicorn/prefer-add-event-listener -- on* assignment is the PlaybackAudio contract
-		audio.onended = () => {
+		})
+		audio.addEventListener("ended", () => {
 			if (current !== this.epoch || this.active !== playing) return
 			audio.dispose()
 			this.active = this.scheduled
@@ -415,7 +412,7 @@ export class PlaybackController {
 				}
 			}
 			void this.fill(current)
-		}
+		})
 		return playing
 	}
 	private preload(current: number) {

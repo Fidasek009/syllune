@@ -1,9 +1,8 @@
+import { MINIMUM_RELEASE_AGE_MS, releaseIsOldEnough, scanner } from "@@/scripts/dependency-age-scanner.ts"
 import { expect, spyOn, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-import { MINIMUM_RELEASE_AGE_MS, releaseIsOldEnough, scanner } from "../scripts/dependency-age-scanner.ts"
 
 const pkg = (name: string): Bun.Security.Package => ({
 	name,

@@ -15,7 +15,7 @@ test("package validation rejects nested manifests, missing notices and bundled p
 		const zip = ".output/read-aloud-0.0.0-chrome.zip"
 		await Bun.$`zip -q ${zip} manifest.json ${nested}`.cwd(directory).quiet()
 		const check = async () => {
-			const child = Bun.spawn([process.execPath, checker], {
+			const child = Bun.spawn([process.execPath, checker, directory], {
 				cwd: directory,
 				env: {
 					...process.env,

@@ -55,7 +55,8 @@ await Promise.all(
 		for (;;) {
 			const voice = queue.shift()
 			if (!voice) return
-			const path = Object.keys(voice.files).find((filePath) => filePath.endsWith(".onnx"))!
+			const path = Object.keys(voice.files).find((filePath) => filePath.endsWith(".onnx"))
+			if (!path) throw new Error(`Missing model file: ${voice.key}`)
 			const file = files.get(path)
 			if (!file?.lfs?.oid || !/^[a-f0-9]{64}$/.test(file.lfs.oid)) throw new Error(`Missing SHA-256: ${path}`)
 			const configResponse = await fetch(`${base}/${path}.json`)

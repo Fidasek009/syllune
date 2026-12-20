@@ -726,9 +726,11 @@ try {
 		await mdControl(pageScript(advanceWithHighlightProbe))
 		await waitFor(() => mdControl("!document.querySelector('#play').disabled"), Boolean)
 		await mdControl("document.querySelector('#play').click()")
+		const mdChunk = mdChunks[mdCursor]
+		assert(mdChunk, "MD Dash target chunk is missing")
 		await waitFor(
 			() => mdControl("probeWords.at(-1)?.start??-1"),
-			(value) => value >= mdChunks[mdCursor]!.start && value < mdChunks[mdCursor]!.end,
+			(value) => value >= mdChunk.start && value < mdChunk.end,
 			30,
 		)
 	}
@@ -737,9 +739,11 @@ try {
 	await mdControl("probeWords.length=0;freezeOnHighlight=true;document.querySelector('#previous').click()")
 	await waitFor(() => mdControl("!document.querySelector('#play').disabled"), Boolean)
 	await mdControl("document.querySelector('#play').click()")
+	const previousMdChunk = mdChunks[mdCursor]
+	assert(previousMdChunk, "MD Dash target chunk is missing")
 	await waitFor(
 		() => mdControl("probeWords.at(-1)?.start??-1"),
-		(value) => value >= mdChunks[mdCursor]!.start && value < mdChunks[mdCursor]!.end,
+		(value) => value >= previousMdChunk.start && value < previousMdChunk.end,
 		30,
 	)
 	const mdShot = await call(mdSession, "Page.captureScreenshot", { format: "png" })

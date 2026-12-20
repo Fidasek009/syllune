@@ -1,6 +1,6 @@
+import { isWorkerRequest, isWorkerResponse } from "@/speech/worker-protocol.ts"
 import { expect, test } from "bun:test"
 
-import { isWorkerRequest, isWorkerResponse } from "../src/speech/worker-protocol.ts"
 import config from "./fixtures/en_US-ljspeech-medium.json"
 
 test("worker accepts a validated model and rejects corrupted configuration", () => {

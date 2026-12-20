@@ -119,10 +119,10 @@ function installOffscreenPolicyProbe() {
 		ok: boolean
 	}
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
-	const send = (message: object) => api.runtime.sendMessage(message) as Promise<Reply>
+	const send = (message: object): Promise<Reply> => api.runtime.sendMessage(message)
 	const listener = (message: unknown) => {
 		if (!message || typeof message !== "object" || !("type" in message) || message.type !== "probe-offscreen-policy")
-			return
+			return undefined
 		return (async () => {
 			const before = await send({ type: "speech-gpu-available" })
 			await send({ type: "speech-gpu-failed" })
@@ -210,7 +210,9 @@ try {
 	await view.evaluate<boolean>(pageScript(connectHostClient))
 	if (fixtureServer) {
 		const sourceHash = new Bun.CryptoHasher("sha256").update(await Bun.file(fixture).arrayBuffer()).digest("hex")
-		const config = validateConfig(await Bun.file(`${fixture}.json`).json())
+		const parsedConfig: unknown = await Bun.file(`${fixture}.json`).json()
+		validateConfig(parsedConfig)
+		const config = parsedConfig
 		await view.evaluate(pageScript(installFixtureVoice, sourceHash, fixtureServer.url.href, config))
 		const speech = await view.evaluate<FixtureSpeechResult>(pageScript(speakThroughFixtureHost))
 		// Reset only the fixture flag to prove both directions of persistence.
@@ -223,7 +225,7 @@ try {
 			`Actual offscreen speech failed: ${JSON.stringify({ speech, policy })}`,
 		)
 		assert(
-			policy.storageUnavailable && policy.before === true && policy.after === false,
+			policy.storageUnavailable && policy.before && !policy.after,
 			`Offscreen policy persistence failed: ${JSON.stringify(policy)}`,
 		)
 		console.log(

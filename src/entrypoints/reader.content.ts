@@ -35,9 +35,8 @@ function embeddedPdf() {
 export default defineContentScript({
 	registration: "runtime",
 	main(ctx) {
-		const scope = globalThis as { readAloudInstalled?: boolean }
-		if (scope.readAloudInstalled) return
-		scope.readAloudInstalled = true
+		if (window.readAloudInstalled) return
+		window.readAloudInstalled = true
 		const session = new ReaderSession<ReadingDocument>()
 		const playerOrigin = new URL(browser.runtime.getURL("/")).origin
 		let host: HTMLDivElement | undefined
@@ -164,7 +163,7 @@ export default defineContentScript({
 		ctx.addEventListener(window, "pagehide", close)
 		ctx.onInvalidated(() => {
 			browser.runtime.onMessage.removeListener(onMessage)
-			scope.readAloudInstalled = false
+			window.readAloudInstalled = false
 			close()
 		})
 	},

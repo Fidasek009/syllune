@@ -19,16 +19,17 @@ export type Voice = {
 }
 const base = `https://huggingface.co/rhasspy/piper-voices/resolve/${catalog.revision}`
 /** Upstream metadata retained for maintenance and deleting older downloads. */
-export const catalogVoices: ReadonlyArray<Voice> = catalog.voices.map((voice) => ({
-	...voice,
-	url: `${base}/${voice.path}`,
-	configUrl: `${base}/${voice.path}.json`,
-	previewUrl:
-		!voice.unsupported && Object.hasOwn(previews.recordings, voice.id)
-			? `https://raw.githubusercontent.com/Fidasek009/syllune/${previews.revision}/samples/${encodeURIComponent(voice.id)}.wav`
-			: null,
-	termsUrl: `https://huggingface.co/rhasspy/piper-voices/blob/${catalog.revision}/${voice.path.replace(/[^/]+$/, "MODEL_CARD")}`,
-}))
+export const catalogVoices: ReadonlyArray<Voice> = catalog.voices.map((voice) =>
+	Object.assign({}, voice, {
+		url: `${base}/${voice.path}`,
+		configUrl: `${base}/${voice.path}.json`,
+		previewUrl:
+			!voice.unsupported && Object.hasOwn(previews.recordings, voice.id)
+				? `https://raw.githubusercontent.com/Fidasek009/syllune/${previews.revision}/samples/${encodeURIComponent(voice.id)}.wav`
+				: null,
+		termsUrl: `https://huggingface.co/rhasspy/piper-voices/blob/${catalog.revision}/${voice.path.replace(/[^/]+$/, "MODEL_CARD")}`,
+	}),
+)
 /** Only compatible models are offered for download and reading. */
 export const voices: ReadonlyArray<Voice> = catalogVoices.filter((voice) => !voice.unsupported)
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" })

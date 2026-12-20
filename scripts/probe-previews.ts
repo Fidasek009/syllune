@@ -145,13 +145,16 @@ try {
 		const duration = await view.evaluate<number>("globalThis.__previewAudio.duration")
 		if (!Number.isFinite(duration) || duration < 2 || duration > 30)
 			throw new Error(`Invalid preview duration for ${voice.id}: ${duration}`)
-		if (!requests.includes(voice.previewUrl!)) throw new Error("Expected pinned preview URL was not requested")
+		const previewUrl = voice.previewUrl
+		if (!previewUrl || !requests.includes(previewUrl)) throw new Error("Expected pinned preview URL was not requested")
 		if (voice === voices[0]) {
 			const unchanged = await view.evaluate<boolean>(pageScript(previewSurvivesFilter, selector))
 			if (!unchanged) throw new Error("Filtering interrupted or rebuilt the playing preview")
 		}
 	}
-	const lastSelector = `[data-voice="${voices.at(-1)!.id}"] [data-action="preview"]`
+	const lastVoice = voices.at(-1)
+	if (!lastVoice) throw new Error("No catalog previews are available to verify")
+	const lastSelector = `[data-voice="${lastVoice.id}"] [data-action="preview"]`
 	await view.evaluate(`document.querySelector(${JSON.stringify(lastSelector)}).click()`)
 	await waitFor(pageScript(previewState, lastSelector), (value) => value === "false")
 	if (requests.some((url) => !voices.some((voice) => voice.previewUrl === url)))
@@ -163,8 +166,10 @@ try {
 		uploadThroughput: 0,
 	})
 	await view.cdp("Network.setCacheDisabled", { cacheDisabled: true })
+	const firstVoice = voices[0]
+	if (!firstVoice) throw new Error("No catalog previews are available to verify")
 	await view.cdp("Runtime.evaluate", {
-		expression: `document.querySelector(${JSON.stringify(`[data-voice="${voices[0]!.id}"] [data-action="preview"]`)}).click()`,
+		expression: `document.querySelector(${JSON.stringify(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)}).click()`,
 		userGesture: true,
 	})
 	await waitFor("document.querySelector('#status').textContent", (value) => value.includes("Preview unavailable"))

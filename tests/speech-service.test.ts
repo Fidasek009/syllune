@@ -1,8 +1,7 @@
+import { SpeechTextError } from "@/speech/errors.ts"
+import { type SpeechClip, speechRequest } from "@/speech/protocol.ts"
+import { SpeechService } from "@/speech/service.ts"
 import { expect, test } from "bun:test"
-
-import { SpeechTextError } from "../src/speech/errors.ts"
-import { type SpeechClip, speechRequest } from "../src/speech/protocol.ts"
-import { SpeechService } from "../src/speech/service.ts"
 
 type Backend = ConstructorParameters<typeof SpeechService>[0]
 function fakeBackend(overrides: Partial<Backend> = {}): Backend {
@@ -62,7 +61,8 @@ test("changing a voice invalidates in-flight speech even without a separate canc
 		await service.request("reader", { id: 1, type: "load", voice: "en_GB-aru-medium" })
 		const stale = service.request("reader", { id: 2, type: "synthesize", text: "hello", speed: 1 })
 		await service.request("reader", { id: 3, type: "load", voice: "en_US-ljspeech-medium" })
-		finish!(clip(Float32Array.of(0.1)))
+		if (!finish) throw new Error("Expected pending synthesis to finish")
+		finish(clip(Float32Array.of(0.1)))
 		expect(await stale).toMatchObject({ ok: false, code: "cancelled" })
 		expect(cancelled).toBe(1)
 	} finally {
@@ -86,24 +86,30 @@ test("replaced or closed readers cannot receive late speech from the shared mode
 		}),
 	)
 	const sample = clip()
+	const completeNext = () => {
+		const complete = completions.shift()
+		if (!complete) throw new Error("Expected a pending synthesis")
+		complete(sample)
+	}
 	try {
 		await service.request("old", { id: 1, type: "load", voice: "en_US-ljspeech-medium" })
 		const stale = service.request("old", { id: 2, type: "synthesize", text: "old", speed: 1 })
 		await service.request("new", { id: 3, type: "load", voice: "en_US-ljspeech-medium" })
-		completions.shift()!(sample)
+		completeNext()
 		expect(await stale).toMatchObject({ ok: false, code: "cancelled" })
 		const closed = service.request("new", { id: 4, type: "synthesize", text: "new", speed: 1 })
 		service.release("new")
-		completions.shift()!(sample)
+		completeNext()
 		expect(await closed).toMatchObject({ ok: false, code: "cancelled" })
 		expect(releases).toBe(3)
 		await service.request("live", { id: 5, type: "load", voice: "en_US-ljspeech-medium" })
 		const live = service.request("live", { id: 6, type: "synthesize", text: "live", speed: 1 })
-		completions.shift()!(sample)
+		completeNext()
 		const response = await live
 		expect(response.ok).toBe(true)
-		expect(typeof response.clip!.pcm).toBe("string")
-		const decoded = Uint8Array.fromBase64(response.clip!.pcm as string)
+		if (!response.clip) throw new Error("Expected a speech clip in the response")
+		expect(typeof response.clip.pcm).toBe("string")
+		const decoded = Uint8Array.fromBase64(response.clip.pcm as string)
 		expect([...new Float32Array(decoded.buffer)]).toEqual([...sample.pcm])
 	} finally {
 		service.dispose()

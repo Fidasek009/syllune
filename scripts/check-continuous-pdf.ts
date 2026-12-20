@@ -1,4 +1,3 @@
-import type {} from "@/reading/bridge.ts"
 import type { ReaderResponse } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 

@@ -1,16 +1,12 @@
+import type { WorkerRequest, WorkerResponse } from "@/speech/worker-protocol.ts"
+
+import { SpeechEngine, type SpeechEngineRuntime, type SpeechWorker } from "@/speech/engine.ts"
 import { expect, test } from "bun:test"
 
-import type { WorkerRequest, WorkerResponse } from "../src/speech/worker-protocol.ts"
-
-import { SpeechEngine, type SpeechEngineRuntime, type SpeechWorker } from "../src/speech/engine.ts"
 import config from "./fixtures/en_US-ljspeech-medium.json"
 
 function deferred<T>() {
-	let resolve!: (value: T) => void
-	const promise = new Promise<T>((done) => {
-		resolve = done
-	})
-	return { promise, resolve }
+	return Promise.withResolvers<T>()
 }
 
 function fixture(
@@ -38,9 +34,11 @@ function fixture(
 		createWorker(backend) {
 			const state = { backend, terminated: false }
 			workers.push(state)
+			let messageListener: ((event: MessageEvent<unknown>) => void) | undefined
 			const worker: SpeechWorker = {
-				onmessage: null,
-				onerror: null,
+				addEventListener(type, listener) {
+					messageListener = type === "message" ? (listener as (event: MessageEvent<unknown>) => void) : undefined
+				},
 				terminate: () => {
 					state.terminated = true
 				},
@@ -59,9 +57,10 @@ function fixture(
 									sampleRate: 22_050,
 									words: [],
 								})
-					void Promise.resolve(response).then((data) => {
-						if (!state.terminated) worker.onmessage?.({ data } as MessageEvent<unknown>)
-					})
+					void (async () => {
+						const data = await response
+						if (!state.terminated) messageListener?.({ data } as MessageEvent<unknown>)
+					})()
 				},
 			}
 			return worker
@@ -224,8 +223,8 @@ test("worker startup overlaps the model read and concurrent loads cannot install
 	firstRead.resolve({ model: new ArrayBuffer(8), config })
 	await expect(old).rejects.toMatchObject({ name: "AbortError" })
 	expect(f.engine.diagnostics.voice).toBe("cs_CZ-jirka-medium")
-	expect(f.workers[0]!.terminated).toBe(true)
-	expect(f.workers[1]!.terminated).toBe(false)
+	expect(f.workers[0]?.terminated).toBe(true)
+	expect(f.workers[1]?.terminated).toBe(false)
 	f.engine.dispose()
 })
 

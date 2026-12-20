@@ -41,7 +41,11 @@ const entries: Array<Awaited<ReturnType<typeof inspect>>> = []
 let next = 0
 await Promise.all(
 	Array.from({ length: 8 }, async () => {
-		while (next < catalog.voices.length) entries.push(await inspect(catalog.voices[next++]!))
+		while (next < catalog.voices.length) {
+			const voice = catalog.voices[next++]
+			if (voice === undefined) break
+			entries.push(await inspect(voice))
+		}
 	}),
 )
 entries.sort((left, right) => left.id.localeCompare(right.id))

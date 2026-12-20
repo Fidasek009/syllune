@@ -7,7 +7,15 @@ export const projectRoot = Bun.fileURLToPath(new URL("..", import.meta.url)).rep
 const chromeTestProfileArguments = ["--password-store=basic"] as const
 
 export function assert(condition: unknown, message: string): asserts condition {
-	if (!condition) throw new Error(message)
+	if (
+		condition === undefined ||
+		condition === null ||
+		condition === false ||
+		condition === 0 ||
+		condition === "" ||
+		(typeof condition === "number" && Number.isNaN(condition))
+	)
+		throw new Error(message)
 }
 
 export async function waitFor<T>(read: () => Promise<T>, accept: (value: T) => boolean, seconds = 60): Promise<T> {

@@ -27,20 +27,20 @@ function scheduleClose() {
 function requestClose() {
 	closeTimer = undefined
 	if (!alive) return
-	void sendSpeechHost({ type: "close-idle-speech-host" }).then(
-		(response) => {
+	void (async () => {
+		try {
+			const response = await sendSpeechHost({ type: "close-idle-speech-host" })
 			if (response.ok) return
 			const delay = lifetime.closeDelay(performance.now())
 			if (delay === undefined || delay > 0) {
 				closeFailures = 0
 				scheduleClose()
-			} else if (++closeFailures <= MAX_CLOSE_FAILURES && alive && !closeTimer) {
+			} else if (++closeFailures <= MAX_CLOSE_FAILURES && alive && closeTimer === undefined) {
 				// Malformed/no replies must not create a zero-delay wakeup loop.
 				closeTimer = setTimeout(requestClose, CLOSE_RETRY_DELAY_MS)
 			}
-		},
-		() =>
-			navigator.locks.request(SPEECH_HOST_LOCK, () => {
+		} catch {
+			await navigator.locks.request(SPEECH_HOST_LOCK, () => {
 				if (!alive) return
 				// A service worker can disappear after claiming the close. Acquiring
 				// its lock proves that no close operation still owns that claim.
@@ -53,8 +53,9 @@ function requestClose() {
 					lifetime.closeDelay(performance.now()) !== undefined
 				)
 					closeTimer = setTimeout(requestClose, CLOSE_RETRY_DELAY_MS)
-			}),
-	)
+			})
+		}
+	})()
 }
 
 function connect() {

@@ -1,7 +1,7 @@
+import { tokenizeEvents } from "@/speech/phonemes.ts"
 import { createEspeak } from "@spelling-creator/spellophone/browser"
 import { expect, test } from "bun:test"
 
-import { tokenizeEvents } from "../src/speech/phonemes.ts"
 import voice from "./fixtures/en_US-ljspeech-medium.json"
 
 test("domain dots remain spoken phonemes while sentence-ending periods remain pauses", async () => {
@@ -25,7 +25,10 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 			phonemeEvents: "ipa",
 		})
 		await phonemizer.loadVoice(voice.espeak.voice)
-		const tokenize = (text: string) => tokenizeEvents(text, phonemizer!.synthesize(text).events, voice.phoneme_id_map)
+		const tokenize = (text: string) => {
+			if (!phonemizer) throw new Error("Expected a phonemizer")
+			return tokenizeEvents(text, phonemizer.synthesize(text).events, voice.phoneme_id_map)
+		}
 		const text = "Use consensus.app. The research continues."
 		const domainDot = text.indexOf(".")
 		const tokens = tokenize(text)
@@ -39,7 +42,7 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 		expect(
 			tokens.words
 				.filter((word) => word && text.slice(word.start, word.end) === ".")
-				.every((word) => word!.start === domainDot),
+				.every((word) => word !== null && word.start === domainDot),
 		).toBe(true)
 
 		const sentence = "The workflow. This thesis continues."
@@ -71,7 +74,9 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 		const compound = "pre-exascale computing."
 		const compoundTokens = tokenize(compound)
 		expect(
-			compoundTokens.words.filter(Boolean).every((word) => (word!.start === 0 ? word!.end === 12 : word!.start === 13)),
+			compoundTokens.words
+				.filter(Boolean)
+				.every((word) => word !== null && (word.start === 0 ? word.end === 12 : word.start === 13)),
 		).toBe(true)
 		expect(compoundTokens.words.some((word) => word?.start === 0 && word.end === 12)).toBe(true)
 	} finally {

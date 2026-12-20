@@ -43,8 +43,10 @@ export function speechDiagnostics(value: unknown): SpeechDiagnostics {
 	const result: SpeechDiagnostics = {}
 	for (const field of [...workerDurationFields, ...engineDurations])
 		if (isElapsed(value[field])) result[field] = value[field]
-	if (isWorkerField("threads", value.threads)) result.threads = value.threads as number
-	if (isWorkerField("decoders", value.decoders)) result.decoders = value.decoders as number
+	const threads = value.threads
+	if (typeof threads === "number" && isWorkerField("threads", threads)) result.threads = threads
+	const decoders = value.decoders
+	if (typeof decoders === "number" && isWorkerField("decoders", decoders)) result.decoders = decoders
 	if (typeof value.crossOriginIsolated === "boolean") result.crossOriginIsolated = value.crossOriginIsolated
 	if (value.backend === "cpu" || value.backend === "gpu") result.backend = value.backend
 	if (knownVoice(value.voice)) result.voice = value.voice

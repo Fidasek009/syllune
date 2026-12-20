@@ -1,15 +1,14 @@
-import { expect, test } from "bun:test"
-
-import type { PlaybackAudio } from "../src/playback/audio.ts"
-import type { SpeechClip } from "../src/speech/protocol.ts"
+import type { PlaybackAudio, PlaybackAudioEvent } from "@/playback/audio.ts"
+import type { SpeechClip } from "@/speech/protocol.ts"
 
 import {
 	PlaybackController,
 	type PlaybackEngine,
 	type PlaybackState,
 	type PlaybackText,
-} from "../src/playback/controller.ts"
-import { speechFailure } from "../src/speech/errors.ts"
+} from "@/playback/controller.ts"
+import { speechFailure } from "@/speech/errors.ts"
+import { expect, test } from "bun:test"
 
 const clip: SpeechClip = {
 	pcm: new Float32Array([0, 0.5]),
@@ -17,12 +16,11 @@ const clip: SpeechClip = {
 	words: [{ start: 0, end: 5, from: 0, to: 1 }],
 }
 function deferred<T>() {
-	let resolve!: (value: T) => void, reject!: (error: unknown) => void
-	const promise = new Promise<T>((yes, no) => {
-		resolve = yes
-		reject = no
-	})
-	return { promise, resolve, reject }
+	return Promise.withResolvers<T>()
+}
+function required<T>(value: T | undefined): T {
+	if (value === undefined) throw new Error("Expected a test value")
+	return value
 }
 async function settle() {
 	for (let i = 0; i < 20; i++) await Promise.resolve()
@@ -34,13 +32,24 @@ class FakeAudio implements PlaybackAudio {
 	volume = 1
 	disposed = false
 	plays = 0
-	onended: (() => void) | null = null
-	onerror: (() => void) | null = null
-	onplaying: (() => void) | null = null
+	private listeners: Record<PlaybackAudioEvent, Set<() => void>> = {
+		ended: new Set(),
+		error: new Set(),
+		playing: new Set(),
+	}
+	addEventListener(type: PlaybackAudioEvent, listener: () => void) {
+		this.listeners[type].add(listener)
+	}
+	removeEventListener(type: PlaybackAudioEvent, listener: () => void) {
+		this.listeners[type].delete(listener)
+	}
+	private emit(type: PlaybackAudioEvent) {
+		for (const listener of this.listeners[type]) listener()
+	}
 	async play() {
 		this.plays++
 		this.paused = false
-		this.onplaying?.()
+		this.emit("playing")
 	}
 	pause() {
 		this.paused = true
@@ -50,7 +59,7 @@ class FakeAudio implements PlaybackAudio {
 		this.pause()
 	}
 	end() {
-		this.onended?.()
+		this.emit("ended")
 	}
 }
 function fixture(
@@ -123,14 +132,14 @@ test("pause during preparation owns the first buffer; media play resumes once", 
 	loading.resolve()
 	await start
 	await settle()
-	expect(f.audios[0]!.paused).toBe(true)
+	expect(f.audios[0]?.paused).toBe(true)
 	expect(f.controller.state).toEqual({ kind: "ready", intent: "pause" })
 	f.controller.mediaPlay()
 	await settle()
 	expect(f.controller.playing).toBe(true)
 	f.controller.mediaPlay()
 	await settle()
-	expect(f.audios[0]!.plays).toBe(1)
+	expect(f.audios[0]?.plays).toBe(1)
 })
 
 test("Play restores the voice alongside buffered audio before the next chunk boundary", async () => {
@@ -145,7 +154,7 @@ test("Play restores the voice alongside buffered audio before the next chunk bou
 	})
 	await f.controller.setScope(scope, "voice", "en", 1)
 	await settle()
-	const active = f.audios[0]!
+	const active = required(f.audios[0])
 	active.currentTime = 0.4
 	f.controller.pause()
 	restoring = true
@@ -157,7 +166,7 @@ test("Play restores the voice alongside buffered audio before the next chunk bou
 	expect(active.disposed).toBe(false)
 	active.end()
 	await settle()
-	expect(f.audios[1]!.paused).toBe(false)
+	expect(f.audios[1]?.paused).toBe(false)
 	expect(f.inputs).toEqual(["First sentence. ", "Second sentence. ", "Third sentence. "])
 	ready.resolve()
 	await resumed
@@ -183,7 +192,7 @@ test("exhausted audio reports preparation until the restored voice supplies the 
 	const resumed = f.controller.play(async () => ({ text: null }))
 	await settle()
 	for (let index = 0; index < 3; index++) {
-		f.audios[index]!.end()
+		required(f.audios[index]).end()
 		await settle()
 	}
 	expect(f.controller.playing).toBe(false)
@@ -197,7 +206,7 @@ test("exhausted audio reports preparation until the restored voice supplies the 
 	synthesis.resolve(clip)
 	await settle()
 	expect(f.controller.state).toEqual({ kind: "ready", intent: "pause" })
-	expect(f.audios[3]!.paused).toBe(true)
+	expect(f.audios[3]?.paused).toBe(true)
 	f.controller.mediaPlay()
 	await settle()
 	expect(f.controller.playing).toBe(true)
@@ -240,16 +249,16 @@ test("a voice change while the model loads abandons the first load and plays the
 	const second = f.controller.restart("voice-b", "en", 1.5)
 	expect(voices).toEqual(["voice-a", "voice-b"])
 	expect(f.controller.state).toMatchObject({ kind: "preparing", intent: "play" })
-	loads.get("voice-a")!.resolve()
+	required(loads.get("voice-a")).resolve()
 	await first
 	await settle()
 	expect(f.audios).toHaveLength(0)
-	loads.get("voice-b")!.resolve()
+	required(loads.get("voice-b")).resolve()
 	await second
 	await settle()
 	expect(f.inputs).toEqual(["First sentence."])
 	expect(f.audios).toHaveLength(1)
-	expect(f.audios[0]!.playbackRate).toBe(1.5)
+	expect(f.audios[0]?.playbackRate).toBe(1.5)
 	expect(f.controller.playing).toBe(true)
 })
 
@@ -266,7 +275,7 @@ test("a voice change before the scope arrives is kept for the first selection", 
 	expect(voices).toEqual(["voice-b"])
 	expect(f.inputs).toEqual(["Nová věta."])
 	expect(f.audios).toHaveLength(1)
-	expect(f.audios[0]!.playbackRate).toBe(1.5)
+	expect(f.audios[0]?.playbackRate).toBe(1.5)
 })
 
 test("closing during synthesis prevents late audio and releases queued outputs", async () => {
@@ -286,13 +295,13 @@ test("a new selection replaces the scope and its sentence navigation", async () 
 	await f.controller.setScope(scope, "voice", "en", 1)
 	await settle()
 	f.controller.pause()
-	const oldAudio = f.audios[0]!
+	const oldAudio = required(f.audios[0])
 	await f.controller.play(async () => ({ text: "Only this sentence." }))
 	await settle()
 	expect(oldAudio.disposed).toBe(true)
 	expect(f.inputs.at(-1)).toBe("Only this sentence.")
 	expect(f.controller.canNext).toBe(false)
-	f.audios.at(-1)!.end()
+	required(f.audios.at(-1)).end()
 	await settle()
 	expect(f.controller.state.kind).toBe("ended")
 })
@@ -301,7 +310,7 @@ test("Play after a selection ends reads past the scope instead of repeating it",
 	const f = fixture()
 	await f.controller.setScope("Selected text.", "voice", "en", 1)
 	await settle()
-	f.audios[0]!.end()
+	required(f.audios[0]).end()
 	await settle()
 	expect(f.controller.state.kind).toBe("ended")
 	await f.controller.play(
@@ -317,7 +326,7 @@ test("Play after the reading scope ends replays it when nothing follows", async 
 	const f = fixture()
 	await f.controller.setScope("Only this sentence.", "voice", "en", 1)
 	await settle()
-	f.audios[0]!.end()
+	required(f.audios[0]).end()
 	await settle()
 	await f.controller.play(
 		async () => ({ text: null }),
@@ -341,18 +350,18 @@ test("continuous reading starts before extraction finishes, appends in place, an
 	expect(f.controller.playing).toBe(true)
 	expect(offsets).toEqual([6])
 	expect(f.inputs).toEqual(["First."])
-	f.audios[0]!.end()
+	required(f.audios[0]).end()
 	f.controller.pause()
 	extraction.resolve({ text: " Second.", more: false })
 	await settle()
 	expect(f.inputs).toEqual(["First.", "Second."])
-	expect(f.audios[1]!.paused).toBe(true)
+	expect(f.audios[1]?.paused).toBe(true)
 	expect(f.controller.canPrevious).toBe(true)
 	f.controller.mediaPlay()
 	await settle()
 	f.controller.updateHighlight()
 	expect(f.highlights.at(-1)).toEqual([7, 12])
-	f.audios[1]!.end()
+	required(f.audios[1]).end()
 	await settle()
 	expect(f.controller.state.kind).toBe("ended")
 	await f.controller.play(async () => ({ text: null }))
@@ -387,7 +396,7 @@ test("a fresh selection replaces a continuous scope without inheriting its pendi
 	await selected
 	await settle()
 	expect(f.controller.canPrevious).toBe(false)
-	f.audios.at(-1)!.end()
+	required(f.audios.at(-1)).end()
 	await settle()
 	expect(f.controller.state.kind).toBe("ended")
 })
@@ -500,9 +509,9 @@ test("read-ahead advances one sentence and changes volume without restarting aud
 	expect(f.audios).toHaveLength(2)
 	f.controller.setVolume(50)
 	expect(f.audios.map((audio) => audio.volume)).toEqual([0.25, 0.25])
-	f.audios[0]!.end()
+	required(f.audios[0]).end()
 	await settle()
-	expect(f.audios[1]!.plays).toBe(1)
+	expect(f.audios[1]?.plays).toBe(1)
 	await f.controller.step(-1)
 	await settle()
 	expect(f.inputs.at(-3)).toBe("First sentence. ")
@@ -527,7 +536,7 @@ test("speed changes preserve active audio, queued clips, pause and media-time hi
 	const f = fixture()
 	await f.controller.setScope(scope, "voice", "en", 1.5)
 	await settle()
-	const active = f.audios[0]!
+	const active = required(f.audios[0])
 	active.currentTime = 0.5
 	const revision = f.controller.revision
 	const inputs = [...f.inputs]
@@ -547,7 +556,7 @@ test("speed changes preserve active audio, queued clips, pause and media-time hi
 	active.end()
 	await settle()
 	expect(f.audios.every((audio) => audio.playbackRate === 0.5)).toBe(true)
-	expect(f.audios[1]!.paused).toBe(true)
+	expect(f.audios[1]?.paused).toBe(true)
 })
 
 test("speed changes during synthesis apply to the arriving clip without new generation", async () => {
@@ -558,6 +567,6 @@ test("speed changes during synthesis apply to the arriving clip without new gene
 	synthesis.resolve(clip)
 	await settle()
 	expect(f.inputs).toHaveLength(1)
-	expect(f.audios[0]!.playbackRate).toBe(1.8)
+	expect(f.audios[0]?.playbackRate).toBe(1.8)
 	expect(f.controller.playing).toBe(true)
 })

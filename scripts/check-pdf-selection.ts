@@ -1,4 +1,3 @@
-import type {} from "@/reading/bridge.ts"
 import type { ReaderHost } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 
@@ -54,7 +53,7 @@ async function checkPdfSelectionInBrowser() {
 	}
 
 	const frame = element<HTMLIFrameElement>("iframe")
-	const frameWindow = frame.contentWindow as ProbeWindow | null
+	const frameWindow: ProbeWindow | null = frame.contentWindow
 	if (!frameWindow) throw Error("PDF player window is unavailable")
 	if (frameWindow.location.href !== frame.src || frame.contentDocument?.readyState !== "complete")
 		await new Promise<void>((resolve) => {
@@ -100,7 +99,9 @@ async function checkPdfSelectionInBrowser() {
 	let first: Text | undefined, last: Text | undefined
 	const lazyDeadline = performance.now() + 10_000
 	do {
-		const walker = document.createTreeWalker(abstractPage.querySelector(".textLayer")!, NodeFilter.SHOW_TEXT)
+		const textLayer = abstractPage.querySelector(".textLayer")
+		if (!textLayer) throw Error("The abstract text layer did not render")
+		const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT)
 		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
 			if (node instanceof Text && node.data.includes("Their day-to-day")) first = node
 			if (node instanceof Text && node.data.includes("disconnection of analysis")) last = node
@@ -405,12 +406,13 @@ async function checkPdfSelectionInBrowser() {
 		if (!firstResult?.ok) throw Error("First native PDF read failed: " + JSON.stringify(firstResult))
 		const readers = await readerMap()
 		const matching = Object.entries(readers).filter(([, source]) => source === secondSource.id)
-		if (matching.length !== 1)
+		const matchingEntry = matching[0]
+		if (matching.length !== 1 || !matchingEntry)
 			throw Error(
 				"First native PDF read did not create one mapped reader: " +
 					JSON.stringify({ first: firstResult, readers, source: await api.tabs.get(secondSource.id), sourceUrl }),
 			)
-		secondReader = Number(matching[0]![0])
+		secondReader = Number(matchingEntry[0])
 		// The browser never exposes a native-viewer selection's position, so the
 		// reader owns every selection and nothing is staged between tabs.
 		if (navigation(firstResult)?.searchParams.has("selection") ?? true)
@@ -422,7 +424,8 @@ async function checkPdfSelectionInBrowser() {
 		if (navigation(second)) throw Error("Repeated PDF reading navigated its reader again")
 		const updated = await readerMap()
 		const repeated = Object.entries(updated).filter(([, source]) => source === secondSource.id)
-		if (repeated.length !== 1 || Number(repeated[0]![0]) !== secondReader)
+		const repeatedEntry = repeated[0]
+		if (repeated.length !== 1 || !repeatedEntry || Number(repeatedEntry[0]) !== secondReader)
 			throw Error(
 				"Repeated PDF reads created another reader: " +
 					JSON.stringify({ first: firstResult, second, beforeRepeat, readers, updated }),
@@ -432,7 +435,8 @@ async function checkPdfSelectionInBrowser() {
 			const result = await invoke()
 			const current = await readerMap()
 			const matches = Object.entries(current).filter(([, source]) => source === secondSource.id)
-			if (!result?.ok || matches.length !== 1 || Number(matches[0]![0]) !== secondReader)
+			const matchEntry = matches[0]
+			if (!result?.ok || matches.length !== 1 || !matchEntry || Number(matchEntry[0]) !== secondReader)
 				throw Error(
 					"PDF reader reuse failed during repetition: " + JSON.stringify({ attempt, result, before, current }),
 				)
@@ -442,7 +446,8 @@ async function checkPdfSelectionInBrowser() {
 			throw Error("Concurrent PDF reads failed: " + JSON.stringify(concurrent))
 		const afterConcurrent = await readerMap()
 		const remaining = Object.entries(afterConcurrent).filter(([, source]) => source === secondSource.id)
-		if (remaining.length !== 1 || Number(remaining[0]![0]) !== secondReader)
+		const remainingEntry = remaining[0]
+		if (remaining.length !== 1 || !remainingEntry || Number(remainingEntry[0]) !== secondReader)
 			throw Error("Concurrent PDF reads lost their reader mapping")
 		// A mapped tab the user has navigated away from belongs to that new page.
 		// Missing tab URLs must not cause us to overwrite it or mistake it for a reader.
@@ -458,11 +463,17 @@ async function checkPdfSelectionInBrowser() {
 			})
 		const replacement = await invoke()
 		const replacementReaders = Object.entries(await readerMap()).filter(([, source]) => source === secondSource.id)
-		if (!replacement.ok || replacementReaders.length !== 1 || Number(replacementReaders[0]![0]) === navigatedReader)
+		const replacementEntry = replacementReaders[0]
+		if (
+			!replacement.ok ||
+			replacementReaders.length !== 1 ||
+			!replacementEntry ||
+			Number(replacementEntry[0]) === navigatedReader
+		)
 			throw Error(
 				"A PDF command reused a tab that had navigated away: " + JSON.stringify({ replacement, replacementReaders }),
 			)
-		secondReader = Number(replacementReaders[0]![0])
+		secondReader = Number(replacementEntry[0])
 	} finally {
 		if (navigatedReader !== undefined) await api.tabs.remove(navigatedReader).catch(() => {})
 		if (secondReader !== undefined) await api.tabs.remove(secondReader).catch(() => {})

@@ -54,27 +54,31 @@ function createDecoders(model: ArrayBuffer, count: number): Array<Decoder> {
 		})
 		// A rejection here is observed by the first decode that awaits it.
 		ready.catch(() => {})
+		const pending = new Map<number, { resolve: (response: DecoderResponse) => void; reject: (error: Error) => void }>()
+		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+			if (!isDecoderResponse(data)) return
+			const waiter = pending.get(data.id)
+			if (!waiter) return
+			pending.delete(data.id)
+			if (!data.ok) {
+				const error = new Error(data.error)
+				settle?.reject(error)
+				waiter.reject(error)
+				return
+			}
+			if (data.type === "load") settle?.resolve()
+			waiter.resolve(data)
+		})
+		worker.addEventListener("error", (event) => {
+			const error = new Error(event.message || "Vocoder worker stopped")
+			settle?.reject(error)
+			for (const waiter of pending.values()) waiter.reject(error)
+			pending.clear()
+		})
 		const send = (message: DecoderRequest, transfer: Array<Transferable> = []) =>
 			new Promise<DecoderResponse>((resolve, reject) => {
 				const id = ++sequence
-				// eslint-disable-next-line unicorn/prefer-add-event-listener -- Replaced per decode request
-				worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-					if (!isDecoderResponse(data) || data.id !== id) return
-					if (!data.ok) {
-						const error = new Error(data.error)
-						settle?.reject(error)
-						reject(error)
-						return
-					}
-					if (data.type === "load") settle?.resolve()
-					resolve(data)
-				}
-				// eslint-disable-next-line unicorn/prefer-add-event-listener -- Paired with onmessage above
-				worker.onerror = (event) => {
-					const error = new Error(event.message || "Vocoder worker stopped")
-					settle?.reject(error)
-					reject(error)
-				}
+				pending.set(id, { resolve, reject })
 				worker.postMessage({ ...message, id } satisfies DecoderRequest, transfer)
 			})
 		// Load without blocking the speech load: the first window starts as soon
@@ -93,9 +97,10 @@ function stopDecoders() {
 /** Decode latent windows in parallel and trim each window to the samples it owns. */
 async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuffer>> {
 	const workers = decoders
-	const [batch, channels, frames] = latent.dims as [number, number, number]
+	const [batch, channels, frames] = latent.dims
 	if (!workers || batch !== 1 || !channels || !frames) throw new Error("Voice latent is invalid")
-	const data = latent.data as Float32Array
+	const data = latent.data
+	if (!(data instanceof Float32Array)) throw new Error("Voice latent is invalid")
 	// Each window carries decoder context on both sides; very short clips gain
 	// nothing from splitting.
 	const count = Math.min(workers.length, Math.max(1, Math.ceil(frames / SPLIT_WINDOW_FRAMES)))
@@ -266,12 +271,14 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 			const output = await session.run(feeds)
 			const latent = latentName ? output[latentName] : undefined
 			let pcm: Float32Array<ArrayBuffer> | undefined
+			const outputData = output.output?.data
 			if (decoders !== undefined && latent !== undefined) pcm = await decodeWindows(latent)
-			else if (output.output) pcm = Float32Array.from(output.output.data as Float32Array)
+			else if (outputData instanceof Float32Array) pcm = Float32Array.from(outputData)
 			if (pcm === undefined) throw new Error("Speech output is invalid")
 			const durationsOutput = output.read_aloud_durations
 			if (durationsOutput === undefined) throw new Error("Speech output is invalid")
-			const durations = durationsOutput.data as Float32Array
+			const durations = durationsOutput.data
+			if (!(durations instanceof Float32Array)) throw new Error("Speech output is invalid")
 			const alignment = alignWords(tokens, durations, config.audio.sample_rate, config.hop_length ?? hop)
 			if (!pcm.length || pcm.some((value) => !Number.isFinite(value)) || Math.abs(pcm.length - alignment.samples) > hop)
 				throw new Error("Speech output is invalid")

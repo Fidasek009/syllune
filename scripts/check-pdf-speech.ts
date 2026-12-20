@@ -1,4 +1,3 @@
-import type {} from "@/reading/bridge.ts"
 import type { SpeechClip } from "@/speech/protocol.ts"
 import type { WorkerCommand } from "@/speech/worker-protocol.ts"
 

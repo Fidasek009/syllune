@@ -1,6 +1,5 @@
+import { cancelVoiceDownloads, voiceDownloadCancellation } from "@/speech/download-cancellation.ts"
 import { expect, test } from "bun:test"
-
-import { cancelVoiceDownloads, voiceDownloadCancellation } from "../src/speech/download-cancellation.ts"
 
 test("deletion cancels an existing download without cancelling a later download or another voice", async () => {
 	const id = crypto.randomUUID()

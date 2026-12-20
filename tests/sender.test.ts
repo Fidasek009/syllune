@@ -1,6 +1,5 @@
+import { isExtensionBackgroundSender, isExtensionPageSender } from "@/extension/sender.ts"
 import { expect, test } from "bun:test"
-
-import { isExtensionBackgroundSender, isExtensionPageSender } from "../src/extension/sender.ts"
 
 const id = "read-aloud@example.invalid"
 const root = "moz-extension://generated-id/"

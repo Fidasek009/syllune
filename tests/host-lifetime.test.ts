@@ -1,6 +1,5 @@
+import { SPEECH_HOST_LEASE_MS, SPEECH_HOST_RETENTION_MS, SpeechHostLifetime } from "@/speech/host-lifetime.ts"
 import { expect, test } from "bun:test"
-
-import { SPEECH_HOST_LEASE_MS, SPEECH_HOST_RETENTION_MS, SpeechHostLifetime } from "../src/speech/host-lifetime.ts"
 
 test("an open or paused client holds the speech host beyond model retention", () => {
 	const lifetime = new SpeechHostLifetime()

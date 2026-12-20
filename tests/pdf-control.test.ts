@@ -1,6 +1,5 @@
+import { isPdfCommand, isPdfCommandResult } from "@/reading/pdf-control.ts"
 import { expect, test } from "bun:test"
-
-import { isPdfCommand, isPdfCommandResult } from "../src/reading/pdf-control.ts"
 
 test("PDF runtime commands validate the addressed reader and action", () => {
 	const command = { type: "pdf-command", action: "read", tabId: 7, mode: "selection", reveal: false }

@@ -1,9 +1,8 @@
+import { publishFirefox as submitFirefox } from "@@/scripts/firefox-publishing"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-import { publishFirefox as submitFirefox } from "../scripts/firefox-publishing"
 
 const publishFirefox = (options: Parameters<typeof submitFirefox>[0], base: string) =>
 	submitFirefox(options, base, async () => {})
@@ -84,7 +83,9 @@ async function withAmo(
 			requests.push(`${request.method} ${path}`)
 			const jwt = request.headers.get("Authorization")?.replace("JWT ", "").split(".") ?? []
 			expect(jwt).toHaveLength(3)
-			const claims = JSON.parse(Buffer.from(jwt[1]!, "base64url").toString()) as {
+			const [header, payload, signature] = jwt
+			if (!header || !payload || !signature) throw new Error("Expected a three-part JWT")
+			const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as {
 				iss: string
 				exp: number
 				iat: number
@@ -96,8 +97,8 @@ async function withAmo(
 				await crypto.subtle.verify(
 					"HMAC",
 					key,
-					Buffer.from(jwt[2]!, "base64url"),
-					new TextEncoder().encode(`${jwt[0]}.${jwt[1]}`),
+					Buffer.from(signature, "base64url"),
+					new TextEncoder().encode(`${header}.${payload}`),
 				),
 			).toBe(true)
 			if (path === "accounts/profile/")

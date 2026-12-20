@@ -1,8 +1,7 @@
+import { catalogVoices, getVoice, languageLabel, qualityLabel, qualityRank, voices } from "@/speech/catalog.ts"
+import { tokenizeText } from "@/speech/phonemes.ts"
+import { validateConfig } from "@/speech/voice-config.ts"
 import { expect, test } from "bun:test"
-
-import { catalogVoices, getVoice, languageLabel, qualityLabel, qualityRank, voices } from "../src/speech/catalog.ts"
-import { tokenizeText } from "../src/speech/phonemes.ts"
-import { validateConfig } from "../src/speech/voice-config.ts"
 
 test("catalog assets are pinned and every entry resolves", () => {
 	expect(new Set(voices.map((voice) => voice.id)).size).toBe(voices.length)

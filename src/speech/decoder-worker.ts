@@ -48,8 +48,8 @@ async function onDecoderMessage({ data }: MessageEvent<unknown>) {
 				[inputName]: new ort.Tensor("float32", data.latent, [batch, channels, frames]),
 			})
 			const output = result[outputName]
-			if (!output) throw new Error("Vocoder returned no audio")
-			const pcm = Float32Array.from(output.data as Float32Array)
+			if (!output || !(output.data instanceof Float32Array)) throw new Error("Vocoder returned no audio")
+			const pcm = Float32Array.from(output.data)
 			self.postMessage({ id, ok: true, type: "decode", pcm } satisfies DecoderResponse, [pcm.buffer])
 		}
 	} catch (error) {

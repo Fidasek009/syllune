@@ -1,4 +1,3 @@
-import type {} from "@/reading/bridge.ts"
 import type { browser } from "wxt/browser"
 
 import { pageScript } from "./page-script.ts"
@@ -30,7 +29,7 @@ function installIndexingGate() {
 	;(window as IndexingWindow).__pdfIndexingGate = gate
 	const post = Worker.prototype.postMessage
 	Worker.prototype.postMessage = function (message: unknown, ...options: Array<unknown>) {
-		const send = () => Reflect.apply(post, this, [message, ...options])
+		const send = () => post.apply(this, [message, ...options] as Parameters<typeof post>)
 		if (
 			!released &&
 			message &&
@@ -67,12 +66,12 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 	const api = globals.browser ?? globals.chrome
 	const tab = await api.tabs.getCurrent()
 	if (tab?.id === undefined) throw new Error("The PDF indexing fixture has no tab")
-	const invoke = (selection: boolean) =>
+	const invoke = (selection: boolean): Promise<{ ok: boolean; error?: string }> =>
 		api.runtime.sendMessage({
 			type: "probe-context-menu",
 			tab,
 			info: { menuItemId: selection ? "read-selection" : "read-page", pageUrl: location.href },
-		}) as Promise<{ ok: boolean; error?: string }>
+		})
 	const selection = getSelection()
 	if (!selection) throw new Error("The PDF selection API is unavailable")
 	selection.removeAllRanges()

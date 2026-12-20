@@ -44,7 +44,9 @@ export function validateRelease(tag: string, previousTags: Array<string>): strin
 			continue // Not a stable release tag.
 		}
 		const difference = current.findIndex((part, index) => part !== previous[index])
-		if (difference < 0 || current[difference]! < previous[difference]!)
+		const currentPart = current[difference]
+		const previousPart = previous[difference]
+		if (difference < 0 || (currentPart !== undefined && previousPart !== undefined && currentPart < previousPart))
 			throw new Error(`Release ${tag} must be newer than ${previousTag}`)
 	}
 	return version

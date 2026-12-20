@@ -42,7 +42,7 @@ async function currentScope() {
 		session: location.hash.slice(1),
 		command: "document",
 	})
-	if (!response || typeof response !== "object" || !("text" in response) || typeof response.text !== "string")
+	if (response == null || typeof response !== "object" || !("text" in response) || typeof response.text !== "string")
 		throw new Error("Reader did not return its current scope")
 	return response.text
 }

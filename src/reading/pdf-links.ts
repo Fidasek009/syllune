@@ -13,12 +13,13 @@ const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"])
 
 export function isPdfLinkAnnotation(value: unknown): value is PdfLinkAnnotation {
 	if (typeof value !== "object" || value == null) return false
-	const data = value as Record<string, unknown>
-	if (data.subtype !== "Link" || data.hidden === true) return false
-	const rect = data.rect
+	if (!("subtype" in value) || !("rect" in value)) return false
+	if (value.subtype !== "Link" || ("hidden" in value && value.hidden === true)) return false
+	const rect = value.rect
 	if (!Array.isArray(rect) || rect.length !== 4 || !rect.every((entry) => Number.isFinite(entry))) return false
-	if (typeof data.url === "string") return true
-	return typeof data.dest === "string" || (Array.isArray(data.dest) && data.dest.length > 0)
+	if ("url" in value && typeof value.url === "string") return true
+	if (!("dest" in value)) return false
+	return typeof value.dest === "string" || (Array.isArray(value.dest) && value.dest.length > 0)
 }
 
 /** Accept only absolute external addresses the browser can open safely. */
@@ -36,9 +37,13 @@ function finite(value: unknown): number | undefined {
 }
 
 // PDF.js normalizes each quad to [minX, maxY, maxX, maxY, minX, minY, maxX, minY].
+function isArrayLike(value: unknown): value is ArrayLike<unknown> {
+	return Array.isArray(value) || ArrayBuffer.isView(value)
+}
+
 function quadRects(value: unknown): Array<PdfRect> | undefined {
-	if (typeof value !== "object" || value == null || !("length" in value)) return undefined
-	const points = value as ArrayLike<unknown>
+	if (!isArrayLike(value)) return undefined
+	const points = value
 	if (points.length === 0 || points.length % 8 !== 0) return undefined
 	const rects: Array<PdfRect> = []
 	for (let index = 0; index < points.length; index += 8) {
@@ -59,7 +64,7 @@ export function linkRects(link: PdfLinkAnnotation): ReadonlyArray<PdfRect> {
 
 function destinationMode(dest: ReadonlyArray<unknown>): unknown {
 	const mode = dest[1]
-	return typeof mode === "object" && mode != null && "name" in mode ? (mode as { name?: unknown }).name : undefined
+	return typeof mode === "object" && mode != null && "name" in mode ? mode.name : undefined
 }
 
 /** PDF user-space y of the view top, or undefined when the destination page starts at the top. */

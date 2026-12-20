@@ -115,7 +115,7 @@ export function choiceMenu<Value extends string>({
 		} else if (menu.contains(document.activeElement)) button.focus()
 	})
 	menu.addEventListener("click", (event) => {
-		const option = (event.target as Element | null)?.closest<HTMLElement>("[role=option]")
+		const option = event.target instanceof Element ? event.target.closest<HTMLElement>("[role=option]") : null
 		if (option) choose(options.indexOf(option))
 	})
 	menu.addEventListener("keydown", (event) => {

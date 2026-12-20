@@ -19,6 +19,18 @@ import { voiceLock } from "./voice-store.ts"
 
 const HOST_STARTUP_TIMEOUT_MS = 10_000
 
+function hasSpeechClients(value: unknown): value is { clients: { matchAll(): Promise<Array<{ url: string }>> } } {
+	return (
+		value != null &&
+		typeof value === "object" &&
+		"clients" in value &&
+		value.clients != null &&
+		typeof value.clients === "object" &&
+		"matchAll" in value.clients &&
+		typeof value.clients.matchAll === "function"
+	)
+}
+
 const isPage = (sender: Browser.runtime.MessageSender | undefined, path: string) =>
 	isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), [path])
 
@@ -73,7 +85,8 @@ export function installSpeechBroker() {
 		// Chrome service workers cannot create DOM workers. The client list
 		// supports all declared Chrome versions, unlike offscreen.hasDocument().
 		try {
-			const scope = globalThis as unknown as { clients: { matchAll(): Promise<Array<{ url: string }>> } }
+			const scope: unknown = globalThis
+			if (!hasSpeechClients(scope)) throw new Error("Speech host client list is unavailable")
 			const existing = (await scope.clients.matchAll()).some(
 				(client) => client.url === browser.runtime.getURL("/inference.html"),
 			)

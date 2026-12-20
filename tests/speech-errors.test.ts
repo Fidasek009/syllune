@@ -1,6 +1,5 @@
+import { SpeechError, speechFailure, speechFailureCode, SpeechTextError } from "@/speech/errors.ts"
 import { expect, test } from "bun:test"
-
-import { SpeechError, speechFailure, speechFailureCode, SpeechTextError } from "../src/speech/errors.ts"
 
 test("speech failures retain their category across the transport without exposing internals", () => {
 	for (const original of [

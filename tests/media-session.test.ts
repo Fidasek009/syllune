@@ -1,6 +1,5 @@
+import { bindMediaSession } from "@/playback/media-session.ts"
 import { expect, test } from "bun:test"
-
-import { bindMediaSession } from "../src/playback/media-session.ts"
 
 const noop = () => {}
 
@@ -33,12 +32,17 @@ test("media controls route sentence navigation and release handlers on close", (
 
 test("unsupported actions do not prevent registering other media controls", () => {
 	const registered: Array<string> = []
-	const session = {
+	const session: MediaSession = {
+		playbackState: "none",
+		metadata: null,
 		setActionHandler(action: MediaSessionAction) {
 			if (action === "stop") throw new DOMException("Unsupported action", "NotSupportedError")
 			registered.push(action)
 		},
-	} as unknown as MediaSession
+		setPositionState() {},
+		setCameraActive: async () => {},
+		setMicrophoneActive: async () => {},
+	}
 	const actions = { stop: noop, play: noop, pause: noop, previoustrack: noop, nexttrack: noop }
 	const controls = bindMediaSession(session, actions)
 	expect(registered).toEqual(["play", "pause", "previoustrack", "nexttrack"])

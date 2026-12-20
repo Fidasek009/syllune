@@ -7,7 +7,8 @@ export function bindMediaSession(
 ) {
 	if (session && typeof MediaMetadata !== "undefined") session.metadata = new MediaMetadata({ title: productName })
 	const registered: Array<MediaSessionAction> = []
-	for (const action of Object.keys(actions) as Array<keyof typeof actions>) {
+	const supported = ["play", "pause", "previoustrack", "nexttrack", "stop"] as const
+	for (const action of supported) {
 		try {
 			session?.setActionHandler(action, actions[action])
 			registered.push(action)

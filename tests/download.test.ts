@@ -1,6 +1,5 @@
+import { downloadBytes, DownloadError } from "@/speech/download.ts"
 import { afterAll, expect, test } from "bun:test"
-
-import { downloadBytes, DownloadError } from "../src/speech/download.ts"
 
 let requests = 0
 const server = Bun.serve({
@@ -66,7 +65,12 @@ test("a progressing slow transfer outlives the idle interval and completes intac
 	})
 	expect([...bytes]).toEqual([1, 2, 3, 4, 5, 6])
 	expect(progress.at(-1)).toBe(6)
-	expect(progress.every((value, index) => index === 0 || value > progress[index - 1]!)).toBe(true)
+	expect(
+		progress.every((value, index) => {
+			const previous = progress[index - 1]
+			return index === 0 || (previous !== undefined && value > previous)
+		}),
+	).toBe(true)
 })
 
 test("stalled response headers and a stalled body fail with an actionable timeout", async () => {

@@ -104,7 +104,8 @@ async function verifyVolume() {
 	const audio = probeWindow.__probeAudio
 	// Invoke the callbacks registered with the real browser API. This verifies
 	// routing and playback, rather than pretending DOM key events are OS keys.
-	const play = document.querySelector<HTMLButtonElement>("#play")!
+	const play = document.querySelector<HTMLButtonElement>("#play")
+	if (!play) throw new Error("Playback controls are missing")
 	for (const action of ["pause", "pause"] as const) audio.mediaActions.get(action)?.({ action })
 	await settle(() => play.getAttribute("aria-label") === "Play" && !play.disabled)
 	if (navigator.mediaSession.playbackState !== "paused" || play.disabled)
@@ -202,7 +203,8 @@ async function verifySpeedPanel(verifyLiveAdjustment = false) {
 	if (rect.top < barHeight + 7 || rect.bottom > innerHeight || bar.getBoundingClientRect().height !== barHeight)
 		throw new Error("Speed panel enlarged the bar or clipped")
 	if (verifyLiveAdjustment) {
-		const speed = document.querySelector<HTMLInputElement>("#speed")!
+		const speed = document.querySelector<HTMLInputElement>("#speed")
+		if (!speed) throw new Error("Playback controls are missing")
 		// Committing the current rate must keep the live control usable and focused.
 		speed.dispatchEvent(new Event("input"))
 		speed.dispatchEvent(new Event("change"))
@@ -239,7 +241,8 @@ async function verifyLiveSpeed() {
 	const starts = observation.starts.length
 	const stops = observation.stops
 	const time = audio.currentTime
-	const slider = document.querySelector<HTMLInputElement>("#speed")!
+	const slider = document.querySelector<HTMLInputElement>("#speed")
+	if (!slider) throw new Error("Speed check requires the speed slider")
 	slider.value = "1.1"
 	slider.dispatchEvent(new Event("input"))
 	if (audio.playbackRate !== 1.1 || !audio.preservesPitch) throw new Error("Live speed must preserve pitch")

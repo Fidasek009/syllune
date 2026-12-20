@@ -20,14 +20,17 @@ function select(element: Element, start: number, end: number) {
 
 function checkContinuousWeb() {
 	document.body.innerHTML = "<nav>Hello ignored navigation</nav><main><p>Body text follows.</p></main>"
-	select(document.querySelector("nav")!, 0, 5)
+	const navigation = document.querySelector("nav")
+	assert(navigation, "The fixture must have navigation text")
+	select(navigation, 0, 5)
 	const chrome = captureWebSelection()
 	assert(chrome.selected.text === "Hello\nBody text follows.", "The selected navigation word was lost")
 	assert(sourceRange(chrome.selected, 0, 5)?.toString() === "Hello", "Selected word highlighting was lost")
 	assert(!chrome.point && !chrome.next, "Completed continuous scope retained a continuation")
 
 	document.body.innerHTML = "<main><p></p><p>Final paragraph.</p></main>"
-	const paragraph = document.querySelector("p")!
+	const paragraph = document.querySelector("p")
+	assert(paragraph, "The fixture must have a paragraph")
 	const text = "Before. " + "Reading continues. ".repeat(30_000)
 	paragraph.textContent = text
 	select(paragraph, 8, 15)
@@ -64,7 +67,9 @@ function checkContinuousWeb() {
 	assert(captureWebSelection().selected.text.startsWith("Reading continues."), "A partial word did not continue")
 
 	document.body.innerHTML = "<main><p>Start" + "<br>".repeat(4005) + "End.</p></main>"
-	select(document.querySelector("p")!, 0, 5)
+	const breaksParagraph = document.querySelector("p")
+	assert(breaksParagraph, "The fixture must have a paragraph")
+	select(breaksParagraph, 0, 5)
 	const breaks = captureWebSelection()
 	assert(breaks.selected.text.length <= readingPartCharacters, "Layout breaks exceeded the portion budget")
 	const afterBreaks = breaks.next ? captureContinuation(breaks.next) : undefined

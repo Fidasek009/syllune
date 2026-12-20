@@ -18,6 +18,14 @@ export const voiceStore = {
 
 export const voiceLock = (id: string) => `voice:${id}`
 
+/** The voices store holds StoredVoice values under string id keys (keyPath "id"). */
+type VoiceStoreAccess = {
+	get(key: string): IDBRequest<StoredVoice | undefined>
+	getAllKeys(): IDBRequest<Array<IDBValidKey>>
+	put(value: StoredVoice): IDBRequest<IDBValidKey>
+	delete(key: string): IDBRequest<undefined>
+}
+
 let database: Promise<IDBDatabase> | undefined
 const opening = () =>
 	(database ??= new Promise((resolve, reject) => {
@@ -35,7 +43,7 @@ const opening = () =>
 /** Resolve only after commit, including for writes whose request succeeds before abort. */
 export async function voiceOperation<T>(
 	mode: IDBTransactionMode,
-	run: (store: IDBObjectStore) => IDBRequest<T>,
+	run: (store: VoiceStoreAccess) => IDBRequest<T>,
 ): Promise<T> {
 	const db = await opening()
 	return new Promise((resolve, reject) => {

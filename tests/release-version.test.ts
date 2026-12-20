@@ -1,6 +1,5 @@
+import { buildVersion, parseVersion, validateRelease, versionFromTag } from "@@/scripts/release-version"
 import { expect, test } from "bun:test"
-
-import { buildVersion, parseVersion, validateRelease, versionFromTag } from "../scripts/release-version"
 
 test("stable versions fit both browser stores", () => {
 	expect(parseVersion("1.2.3", true)).toEqual([1, 2, 3])

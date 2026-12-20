@@ -1,7 +1,6 @@
+import { firstAudioPerformance, firstBufferPerformance, speechDiagnostics } from "@/speech/diagnostics.ts"
+import { isWorkerTimings } from "@/speech/worker-timings.ts"
 import { expect, test } from "bun:test"
-
-import { firstAudioPerformance, firstBufferPerformance, speechDiagnostics } from "../src/speech/diagnostics.ts"
-import { isWorkerTimings } from "../src/speech/worker-timings.ts"
 
 test("diagnostics retain measured metadata and remove source text and arbitrary errors", () => {
 	expect(
@@ -88,7 +87,8 @@ test("performance persistence constructs a fresh allowlisted record without arbi
 		reusedSession: true,
 		timeToFirstBufferMs: 80,
 	})
-	expect(new Date(result!.recordedAt).toISOString()).toBe(result!.recordedAt)
+	if (!result) throw new Error("Expected a performance record")
+	expect(new Date(result.recordedAt).toISOString()).toBe(result.recordedAt)
 	expect(JSON.stringify(result)).not.toContain("private")
 	expect(firstBufferPerformance({}, Infinity)).toBeUndefined()
 	expect(firstAudioPerformance({}, 10, 9)).toBeUndefined()

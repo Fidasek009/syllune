@@ -1,8 +1,7 @@
+import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "@@/scripts/runtime-adapters"
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
-
-import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "../scripts/runtime-adapters"
 
 const ort = await Bun.file(
 	join(import.meta.dirname, "..", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs"),
@@ -17,14 +16,12 @@ const replacement = adapted.slice(adapted.indexOf("function Pb("), adapted.index
 
 function invoke(source: string, kind: number, voidReturn: boolean, throws: boolean) {
 	const events: Array<unknown> = []
-	const receiver = {
-		factor: 3,
-		method(this: { factor: number }, a: number, b: number) {
-			events.push(["call", this?.factor, a, b])
-			if (throws) throw new Error("binding failure")
-			return (this?.factor ?? 1) * (a + b)
-		},
+	function method(this: { factor: number }, a: number, b: number) {
+		events.push(["call", this?.factor, a, b])
+		if (throws) throw new Error("binding failure")
+		return (this?.factor ?? 1) * (a + b)
 	}
+	const receiver = { factor: 3, method }
 	const context = {
 		Xg: () => [
 			{ name: "result", Ee: voidReturn, kd: (value: unknown) => value },
@@ -39,7 +36,7 @@ function invoke(source: string, kind: number, voidReturn: boolean, throws: boole
 		R: () => {
 			if (kind === 1) return receiver
 			if (kind === 2) return Constructor
-			return receiver.method
+			return method
 		},
 		$g: () => "method",
 		Yg: (convert: (v: unknown) => unknown, ref: number, value: unknown) => {

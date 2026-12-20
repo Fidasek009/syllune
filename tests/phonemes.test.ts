@@ -1,6 +1,5 @@
+import { alignWords, tokenizeEvents } from "@/speech/phonemes.ts"
 import { expect, test } from "bun:test"
-
-import { alignWords, tokenizeEvents } from "../src/speech/phonemes.ts"
 
 const map = Object.fromEntries(Array.from("^_$ ab.cˈ").map((symbol, id) => [symbol, [id]]))
 

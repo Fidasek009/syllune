@@ -1,6 +1,5 @@
+import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "@/reading/pdf-links.ts"
 import { expect, test } from "bun:test"
-
-import { destinationTop, externalLinkTarget, isPdfLinkAnnotation, linkRects } from "../src/reading/pdf-links.ts"
 
 const rect = [10, 20, 110, 30]
 

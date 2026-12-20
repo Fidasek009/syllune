@@ -32,17 +32,19 @@ export class SpeechPortRegistry {
 				port.disconnect()
 				return
 			}
-			void this.service.request(client, request).then(
-				(response) => {
+			void (async () => {
+				try {
+					const response = await this.service.request(client, request)
 					if (this.clients.get(client) !== port) return
 					try {
 						port.postMessage(response)
 					} catch {
 						port.disconnect()
 					}
-				},
-				() => port.disconnect(),
-			)
+				} catch {
+					port.disconnect()
+				}
+			})()
 		})
 		port.onDisconnect.addListener(() => {
 			if (!this.clients.delete(client)) return

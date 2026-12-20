@@ -26,7 +26,9 @@ const selected = selectPreviewVoices(ids.length || !planOnly ? ids : ["--all"])
 for (const voice of selected) previewText(voice)
 const directory = `${projectRoot}/voice-previews`
 const output = `${directory}/catalog.json`
-const records: Record<string, PreviewRecord> = (await Bun.file(output).exists()) ? await Bun.file(output).json() : {}
+const records: Record<string, PreviewRecord> = (await Bun.file(output).exists())
+	? ((await Bun.file(output).json()) as Record<string, PreviewRecord>)
+	: {}
 const failures = new Map<string, string>()
 async function report() {
 	const entries = await Promise.all(

@@ -1,10 +1,9 @@
+import type { SpeechResponse } from "@/speech/protocol.ts"
+
+import { isSpeechHostReply, speechHostDispatcher } from "@/speech/host-protocol.ts"
+import { type SpeechPort, SpeechPortRegistry } from "@/speech/port-registry.ts"
+import { SpeechService } from "@/speech/service.ts"
 import { expect, test } from "bun:test"
-
-import type { SpeechResponse } from "../src/speech/protocol.ts"
-
-import { isSpeechHostReply, speechHostDispatcher } from "../src/speech/host-protocol.ts"
-import { type SpeechPort, SpeechPortRegistry } from "../src/speech/port-registry.ts"
-import { SpeechService } from "../src/speech/service.ts"
 
 const inactive = () => {}
 

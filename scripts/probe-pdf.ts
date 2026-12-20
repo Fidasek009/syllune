@@ -63,7 +63,9 @@ if (
 		: "30b7977a1a52b029a691ad75b4b425162cf3570f5c94de9858ece7464f494c32")
 )
 	throw new Error("The cached PDF does not match the pinned benchmark")
-const modelPath = getVoice("en_US-ljspeech-medium").url.split("/resolve/")[1]!
+const modelPathPart = getVoice("en_US-ljspeech-medium").url.split("/resolve/")[1]
+if (!modelPathPart) throw new Error("The pinned voice URL has no model path")
+const modelPath = modelPathPart
 const model = Bun.file(`${root}/.cache/piper/${modelPath}`)
 const config = Bun.file(`${root}/.cache/piper/${modelPath}.json`)
 if (speechCheck && (!(await model.exists()) || !(await config.exists())))

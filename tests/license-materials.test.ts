@@ -1,9 +1,8 @@
+import { assertLicenseMaterials, inspectLicenseMaterials } from "@@/scripts/check-licenses"
 import { expect, test } from "bun:test"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-import { assertLicenseMaterials, inspectLicenseMaterials } from "../scripts/check-licenses"
 
 type Provenance = { espeakNg: { archive: string } }
 type PackageJson = { dependencies: Record<string, string> }
@@ -80,7 +79,8 @@ test("standalone live publishers reject missing license materials before invokin
 test("missing supplier build recipes fail the materials check", async () => {
 	await withMaterials(async (directory) => {
 		const sources = (await Bun.file(join(directory, "vendor/source/remote-sources.json")).json()) as RemoteSources
-		const recipe = sources.preservedRecipes[0]!
+		const recipe = sources.preservedRecipes[0]
+		if (!recipe) throw new Error("Expected a preserved recipe")
 		await Bun.file(join(directory, recipe.path)).delete()
 		expect(await inspectLicenseMaterials(directory)).toContain(`Missing license/source material: ${recipe.path}`)
 	})

@@ -1,10 +1,9 @@
+import { publishRelease } from "@@/scripts/github-release"
+import { chromeSubmissionArgs } from "@@/scripts/publish-extension"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-import { publishRelease } from "../scripts/github-release"
-import { chromeSubmissionArgs } from "../scripts/publish-extension"
 
 test("Chrome uses explicit WXT dry-run and live modes", () => {
 	const args = chromeSubmissionArgs("0.0.0", true)
@@ -41,8 +40,11 @@ test("release retries recover after draft creation, partial upload and publicati
 					if (!uploaded) throw new Error("Release edit attempted before upload")
 					draft = false
 				}
-				if (command === "download")
-					await Bun.write(join(args[args.indexOf("--dir") + 1]!, "extension.zip"), Bun.file(file))
+				if (command === "download") {
+					const directory = args[args.indexOf("--dir") + 1]
+					if (!directory) throw new Error("Expected a --dir argument")
+					await Bun.write(join(directory, "extension.zip"), Bun.file(file))
+				}
 				if (command === failure && !failed) {
 					failed = true
 					return { exitCode: 1, stdout: "" }
@@ -71,7 +73,11 @@ test("published releases repair missing assets but refuse to overwrite changed b
 	const run = async (args: Array<string>) => {
 		if (args[1] === "view")
 			return { exitCode: 0, stdout: JSON.stringify({ isDraft: false, assets: [{ name: "existing.zip" }] }) }
-		if (args[1] === "download") await Bun.write(join(args[args.indexOf("--dir") + 1]!, "existing.zip"), contents)
+		if (args[1] === "download") {
+			const directory = args[args.indexOf("--dir") + 1]
+			if (!directory) throw new Error("Expected a --dir argument")
+			await Bun.write(join(directory, "existing.zip"), contents)
+		}
 		if (args[1] === "upload") uploads.push(args)
 		return { exitCode: 0, stdout: "" }
 	}

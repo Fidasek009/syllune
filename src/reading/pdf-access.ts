@@ -36,19 +36,19 @@ function askAccess({
 		const onAlternative = () => finish(undefined)
 		const onAllow = () => {
 			allow.disabled = true
-			void request((note) => {
-				explanation.textContent = note + " "
-			})
-				.then((response) => {
+			void (async () => {
+				try {
+					const response = await request((note) => {
+						explanation.textContent = note + " "
+					})
 					if (response) finish(response)
-				})
-				.catch(() => {
+				} catch {
 					explanation.textContent = "Access could not be granted. Check your browser’s extension settings. "
-				})
-				.finally(() => {
+				} finally {
 					allow.disabled = false
 					allow.textContent = "Try again"
-				})
+				}
+			})()
 		}
 		const cleanup = () => {
 			signal.removeEventListener("abort", abort)

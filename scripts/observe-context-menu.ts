@@ -64,9 +64,9 @@ function installBackgroundProbe() {
 	const addContextMenu = (listener: (info: unknown, tab: unknown) => unknown) => {
 		api.contextMenus.onClicked.addListener(listener)
 		const onMessage = (message: unknown, sender: unknown) => {
-			if (!fromExtension(sender) || !isProbeMessage(message, "probe-context-menu")) return
-			if (!("tab" in message) || !message.tab || typeof message.tab !== "object") return
-			if (!("id" in message.tab) || typeof message.tab.id !== "number") return
+			if (!fromExtension(sender) || !isProbeMessage(message, "probe-context-menu")) return undefined
+			if (!("tab" in message) || !message.tab || typeof message.tab !== "object") return undefined
+			if (!("id" in message.tab) || typeof message.tab.id !== "number") return undefined
 			const tabId = message.tab.id
 			const info = "info" in message ? message.info : undefined
 			const omitTab = "omitTabUrl" in message && message.omitTabUrl
@@ -98,8 +98,8 @@ function installBackgroundProbe() {
 	const addAction = (listener: (tab: unknown) => unknown) => {
 		api.action.onClicked.addListener(listener)
 		const onMessage = (message: unknown, sender: unknown) => {
-			if (!fromExtension(sender) || !isProbeMessage(message, "probe-action-click")) return
-			if (!("tab" in message)) return
+			if (!fromExtension(sender) || !isProbeMessage(message, "probe-action-click")) return undefined
+			if (!("tab" in message)) return undefined
 			trace = []
 			listener(message.tab)
 			return new Promise((resolve) => {

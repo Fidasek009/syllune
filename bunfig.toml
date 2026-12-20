@@ -111,6 +111,7 @@ suspicious = "error"
 "typescript/no-unnecessary-type-arguments" = "error"
 "typescript/no-unnecessary-type-assertion" = "error"
 "typescript/no-unnecessary-type-constraint" = "error"
+# element<T> helpers: T is caller-specified; replacing it with Element loses call-site types.
 "typescript/no-unnecessary-type-parameters" = "off"
 "typescript/prefer-find" = "error"
 "typescript/prefer-nullish-coalescing" = "error"
@@ -134,10 +135,9 @@ no-promise-executor-return = "error"
 "typescript/return-await" = ["error", "error-handling-correctness-only"]
 "unicorn/no-array-for-each" = "error"
 "unicorn/no-useless-promise-resolve-reject" = "error"
-"unicorn/prefer-array-find" = "off"
-# Workers and BroadcastChannel postMessage have no targetOrigin parameter.
-"unicorn/require-post-message-target-origin" = "off"
-no-await-in-loop = "off"
+"unicorn/prefer-array-find" = "error"
+"unicorn/require-post-message-target-origin" = "error"
+no-await-in-loop = "error"
 array-callback-return = "error"
 eqeqeq = ["error", "smart"]
 no-array-constructor = "error"
@@ -159,7 +159,7 @@ prefer-object-has-own = "error"
 "quality/no-reduce-accumulator-copy" = "error"
 "quality/no-reflect-apply" = "error"
 "quality/no-reflect-get" = "error"
-"unicorn/consistent-empty-array-spread" = "off"
+"unicorn/consistent-empty-array-spread" = "error"
 "unicorn/no-abusive-eslint-disable" = "error"
 "unicorn/prefer-at" = "error"
 "unicorn/prefer-import-meta-properties" = "error"
@@ -199,20 +199,74 @@ no-restricted-imports = [
 	{ patterns = [{ group = ["../**"], message = "Use @ alias imports instead of relative parent imports" }] },
 ]
 
-# Our categories enable these, so they need an explicit off.
-[[lint.overrides]]
-files = ["**/*"]
-rules = { "promise/always-return" = "off", "typescript/await-thenable" = "off", "typescript/no-unsafe-type-assertion" = "off" }
-
-# Fixtures/stubs stay loose; bun test cannot resolve @/.
+# Bun matcher types say void but return a Promise at runtime; await is correct in tests.
+# Test loops clean up fixtures and assert cases sequentially.
 [[lint.overrides]]
 files = ["tests/**/*.ts"]
-rules = { "quality/no-chained-type-assertions" = "off", "typescript/no-non-null-assertion" = "off", "typescript/only-throw-error" = "off", "typescript/unbound-method" = "off", no-restricted-imports = "off", no-script-url = "off" }
+rules = { "typescript/await-thenable" = "off", "typescript/no-unsafe-type-assertion" = "off", "no-await-in-loop" = "off" }
 
-# Probes cross the Playwright/page boundary: evaluate() is any, helpers stay nested.
+# Fixtures hold literal javascript: URLs that the reader must reject.
+[[lint.overrides]]
+files = ["tests/pdf-embed.test.ts", "tests/pdf-links.test.ts", "tests/pdf-reader.test.ts"]
+rules = { no-script-url = "off" }
+
+# Release tooling asserts typed shapes once at JSON/dynamic-import boundaries.
+[[lint.overrides]]
+files = [
+	"scripts/check-licenses.ts",
+	"scripts/check-package.ts",
+	"scripts/dependency-age-scanner.ts",
+	"scripts/firefox-publishing.ts",
+	"scripts/generate-voice-previews.ts",
+	"scripts/github-release.ts",
+	"scripts/package-voice-previews.ts",
+	"scripts/update-voices.ts",
+]
+rules = { "typescript/no-unsafe-type-assertion" = "off" }
+
+# Probes cross untyped browser transports (evaluate()/CDP results are any); helpers stay nested for serialization.
+[[lint.overrides]]
+files = [
+	"scripts/capture-store-reading.ts",
+	"scripts/check-clean-code-pdf.ts",
+	"scripts/check-continuous-entry.ts",
+	"scripts/check-continuous-pdf.ts",
+	"scripts/check-continuous-web.ts",
+	"scripts/check-pdf-indexing.ts",
+	"scripts/check-pdf-selection.ts",
+	"scripts/check-pdf-speech.ts",
+	"scripts/check-pdf-zoom.ts",
+	"scripts/check-player-controls.ts",
+	"scripts/check-source-rebuild.ts",
+	"scripts/check-voice-deletion.ts",
+	"scripts/native-entry-fixture.ts",
+	"scripts/observe-context-menu.ts",
+	"scripts/pdf-page.ts",
+	"scripts/probe-continuous-reading.ts",
+	"scripts/probe-host-lifecycle.ts",
+	"scripts/probe-native-entry-chrome.ts",
+	"scripts/probe-native-entry-firefox.ts",
+	"scripts/probe-pdf.ts",
+	"scripts/probe-previews.ts",
+	"scripts/probe-product-firefox.ts",
+	"scripts/probe-product.ts",
+]
+rules = { "quality/no-chained-type-assertions" = "off", "quality/no-object-parameters" = "off", "typescript/no-explicit-any" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-call" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/strict-boolean-expressions" = "off", "typescript/unbound-method" = "off", "unicorn/consistent-function-scoping" = "off", no-underscore-dangle = "off" }
+
+# Script loops are sequential drivers or bounded pools; parallelizing them changes semantics.
 [[lint.overrides]]
 files = ["scripts/**/*.ts"]
-rules = { "quality/no-chained-type-assertions" = "off", "quality/no-object-parameters" = "off", "quality/no-reflect-apply" = "off", "typescript/no-non-null-assertion" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-call" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-explicit-any" = "off", "typescript/strict-boolean-expressions" = "off", "unicorn/consistent-function-scoping" = "off", no-underscore-dangle = "off", "import/no-unassigned-import" = "off", "import/no-empty-named-blocks" = "off", "unicorn/require-module-specifiers" = "off", "typescript/consistent-return" = "off", "typescript/unbound-method" = "off", "typescript/no-unnecessary-boolean-literal-compare" = "off", "typescript/no-unnecessary-type-assertion" = "off" }
+rules = { "no-await-in-loop" = "off" }
+
+# Loops in these files poll, stream, search sequentially, or feed one synthesis worker at a time.
+[[lint.overrides]]
+files = [
+	"src/entrypoints/background.ts",
+	"src/entrypoints/pdf/main.ts",
+	"src/playback/controller.ts",
+	"src/speech/download.ts",
+]
+rules = { "no-await-in-loop" = "off" }
 
 # Extension code runs in the browser, where Bun.sleep does not exist.
 [[lint.overrides]]
@@ -231,29 +285,20 @@ files = [
 ]
 rules = { "bun/prefer-builtin-sleep" = "off" }
 
-# package-manifest tests spawn this script with the fixture checkout as cwd.
+# Workers and BroadcastChannel postMessage have no targetOrigin parameter.
 [[lint.overrides]]
-files = ["scripts/check-package.ts"]
-rules = { "bun/no-cwd-dependent-path" = "off" }
-
-# Correct shapes here: proxy forwarding, imported-JSON copy.
-[[lint.overrides]]
-files = ["src/speech/data-fetch.ts"]
-rules = { "quality/no-reflect-apply" = "off" }
-
-[[lint.overrides]]
-files = ["src/speech/catalog.ts"]
-rules = { "oxc/no-map-spread" = "off" }
-
-# ServiceWorker `clients` capability detection is absent from the DOM lib types.
-[[lint.overrides]]
-files = ["src/speech/broker.ts"]
-rules = { "quality/no-chained-type-assertions" = "off" }
+files = [
+	"src/speech/decoder-worker.ts",
+	"src/speech/download-cancellation.ts",
+	"src/speech/instrument-worker.ts",
+	"src/speech/worker.ts",
+]
+rules = { "unicorn/require-post-message-target-origin" = "off" }
 
 # TypeScript already catches these in typed files.
 [[lint.overrides]]
 files = ["**/*.ts"]
-rules = { constructor-super = "off", getter-return = "off", no-class-assign = "off", no-const-assign = "off", no-dupe-class-members = "off", no-dupe-keys = "off", no-func-assign = "off", no-import-assign = "off", no-new-native-nonconstructor = "off", no-obj-calls = "off", no-redeclare = "off", no-setter-return = "off", no-this-before-super = "off", no-throw-literal = "off", no-undef = "off", no-unreachable = "off", no-unsafe-negation = "off", no-with = "off", prefer-rest-params = "error", prefer-spread = "error" }
+rules = { constructor-super = "off", getter-return = "off", no-class-assign = "off", no-const-assign = "off", no-dupe-class-members = "off", no-dupe-keys = "off", no-func-assign = "off", no-import-assign = "off", no-new-native-nonconstructor = "off", no-obj-calls = "off", no-redeclare = "off", no-setter-return = "off", no-this-before-super = "off", no-throw-literal = "off", no-undef = "off", prefer-rest-params = "error", prefer-spread = "error", no-with = "off" }
 
 [[lint.overrides]]
 files = ["**/*.ts"]

@@ -1,6 +1,5 @@
+import { isPdfReaderContext, isPdfReaderUrl } from "@/reading/pdf-reader.ts"
 import { expect, test } from "bun:test"
-
-import { isPdfReaderContext, isPdfReaderUrl } from "../src/reading/pdf-reader.ts"
 
 const root = "moz-extension://read-aloud/"
 const source = "https://example.org/document.pdf"

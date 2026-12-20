@@ -9,6 +9,14 @@ export type DecoderResponse =
 	| { id: number; ok: true; type: "decode"; pcm: Float32Array<ArrayBuffer> }
 	| { id: number; ok: false; error: string }
 
+function isFloat32Array(value: unknown): value is Float32Array {
+	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
+}
+
+function isDims(value: unknown): value is [number, number, number] {
+	return Array.isArray(value) && value.length === 3 && value.every((dim) => Number.isSafeInteger(dim) && dim > 0)
+}
+
 export function isDecoderRequest(value: unknown): value is DecoderRequest {
 	if (value == null || typeof value !== "object" || !("id" in value) || !Number.isSafeInteger(value.id)) return false
 	if (!("type" in value)) return false
@@ -16,14 +24,8 @@ export function isDecoderRequest(value: unknown): value is DecoderRequest {
 		return "model" in value && Object.prototype.toString.call(value.model) === "[object ArrayBuffer]"
 	if (value.type !== "decode" || !("dims" in value)) return false
 	const dims = value.dims
-	if (!Array.isArray(dims) || dims.length !== 3) return false
-	if (!dims.every((dim) => Number.isSafeInteger(dim) && dim > 0)) return false
-	return (
-		"latent" in value &&
-		ArrayBuffer.isView(value.latent) &&
-		Object.prototype.toString.call(value.latent) === "[object Float32Array]" &&
-		(value.latent as Float32Array).length === (dims[0] as number) * (dims[1] as number) * (dims[2] as number)
-	)
+	if (!isDims(dims)) return false
+	return "latent" in value && isFloat32Array(value.latent) && value.latent.length === dims[0] * dims[1] * dims[2]
 }
 
 export function isDecoderResponse(value: unknown): value is DecoderResponse {

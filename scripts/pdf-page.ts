@@ -1,5 +1,3 @@
-import type {} from "@/reading/bridge.ts"
-
 import { pageScript } from "./page-script.ts"
 
 export type PdfReaderState = { status: string; player: boolean }

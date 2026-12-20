@@ -237,6 +237,24 @@ function linksUnavailable() {
 }
 
 /** Annotations load lazily: only pages near the viewport need their links. */
+function isNumberPair(value: unknown): value is [number, number] {
+	return (
+		Array.isArray(value) &&
+		value.length === 2 &&
+		value.every((entry) => typeof entry === "number" && Number.isFinite(entry))
+	)
+}
+
+function viewportPoint(
+	viewport: { convertToViewportPoint(x: number, y: number): unknown },
+	x: number,
+	y: number,
+): [number, number] {
+	const point: unknown = viewport.convertToViewportPoint(x, y)
+	if (!isNumberPair(point)) throw new Error("PDF viewport mapping is invalid")
+	return point
+}
+
 function ensureLinks(state: PageState): Promise<void> {
 	return (state.linksReady ??= (async () => {
 		const annotations = await state.page.getAnnotations()
@@ -247,9 +265,8 @@ function ensureLinks(state: PageState): Promise<void> {
 			const overlay = typeof data.overlaidText === "string" ? data.overlaidText : ""
 			let accessible = true
 			for (const rect of linkRects(data)) {
-				// pdf.js any[] is [x, y] at runtime.
-				const [x1, y1] = state.viewport.convertToViewportPoint(rect[0], rect[1]) as [number, number]
-				const [x2, y2] = state.viewport.convertToViewportPoint(rect[2], rect[3]) as [number, number]
+				const [x1, y1] = viewportPoint(state.viewport, rect[0], rect[1])
+				const [x2, y2] = viewportPoint(state.viewport, rect[2], rect[3])
 				const width = Math.abs(x2 - x1)
 				const height = Math.abs(y2 - y1)
 				if (width < 1 || height < 1) continue
@@ -318,7 +335,7 @@ async function goToDestination(dest: unknown) {
 	const page = await pageThrough(pageNumber)
 	if (current !== navigation || !alive) return
 	const top = destinationTop(target)
-	const offset = top === undefined ? 0 : (page.viewport.convertToViewportPoint(0, top) as [number, number])[1]
+	const offset = top === undefined ? 0 : viewportPoint(page.viewport, 0, top)[1]
 	const pageTop = page.section.getBoundingClientRect().top + scrollY
 	scrollTo({ top: Math.max(0, pageTop + offset - PAGE_TOP_INSET), behavior: "instant" })
 }
@@ -665,10 +682,12 @@ window.readAloudHost = createReaderDispatcher({
 		}
 		const current = session.revision
 		try {
+			const textPages = new Set<PageState>()
 			for (const run of overlappingRuns(printed, from, to)) {
 				const page = owners.get(run.node)
-				if (page) await ensureText(page)
+				if (page) textPages.add(page)
 			}
+			await Promise.all([...textPages].map((page) => ensureText(page)))
 		} catch {
 			if (alive) status.textContent = "Could not highlight this page. Playback continues."
 			throw new Error("Could not highlight this page. Playback continues.")
@@ -679,9 +698,9 @@ window.readAloudHost = createReaderDispatcher({
 })
 
 function queuePaint(item: PageState) {
-	item.pending = item.pending
-		.catch(() => {})
-		.then(async () => {
+	item.pending = (async () => {
+		await item.pending.catch(() => {})
+		try {
 			if (!alive) return
 			if (!item.visible) {
 				item.canvas.width = item.canvas.height = 0
@@ -711,10 +730,10 @@ function queuePaint(item: PageState) {
 			} catch (error) {
 				if (!(error instanceof Error && error.name === "RenderingCancelledException") && alive) throw error
 			}
-		})
-		.catch(() => {
+		} catch {
 			if (alive) status.textContent = "A page image could not be rendered. Its text is still available."
-		})
+		}
+	})()
 }
 
 const observer = new IntersectionObserver(
@@ -757,7 +776,7 @@ window.addEventListener("keydown", (event) => {
 	}
 })
 zoomControls.addEventListener("click", (event) => {
-	const button = (event.target as Element | null)?.closest("button")
+	const button = event.target instanceof Element ? event.target.closest("button") : null
 	if (button?.id === "zoom-in") zoomTo(zoom * ZOOM_STEP)
 	else if (button?.id === "zoom-out") zoomTo(zoom / ZOOM_STEP)
 	else if (button?.id === "zoom-reset") zoomTo(1)
@@ -925,7 +944,6 @@ async function load() {
 				// Recover the module error swallowed by PDF.js. Only packaged-code
 				// metadata is logged, never a PDF URL or selected text.
 				/* eslint-disable import/no-absolute-path -- Packaged runtime asset */
-				// @ts-expect-error Packaged by prepare-runtime.ts, outside the module graph.
 				await import(/* @vite-ignore */ "/pdf-runtime/pdf.worker.mjs")
 				/* eslint-enable import/no-absolute-path */
 			} catch (moduleError) {

@@ -17,7 +17,9 @@ export async function renderVoicePreview(base: string, id: string, text: string)
 		return bytes
 	}
 	const model = instrumentModel(await verified("model", voice.sha256)).buffer
-	const config = validateConfig(JSON.parse(new TextDecoder().decode(await verified("config", voice.configHash))))
+	const parsedConfig: unknown = JSON.parse(new TextDecoder().decode(await verified("config", voice.configHash)))
+	validateConfig(parsedConfig)
+	const config = parsedConfig
 	const engine = new SpeechEngine({
 		readVoice: async () => ({ model, config }),
 		createWorker: () => new Worker(browser.runtime.getURL("/runtime/cpu/speech.js"), { type: "module" }),

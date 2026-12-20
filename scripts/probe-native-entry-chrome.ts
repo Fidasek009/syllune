@@ -21,9 +21,11 @@ const fixture = await nativeEntryFixture("chrome")
 const { extension, server, voice, text } = fixture
 const profile = projectRoot + "/.cache/native-entry-chrome-profile-" + crypto.randomUUID()
 await $`mkdir -p ${profile}`.quiet()
+const executable = await chromeExecutable()
+if (!executable) throw new Error("Chrome executable is unavailable")
 const chrome = Bun.spawn(
 	[
-		(await chromeExecutable())!,
+		executable,
 		"--user-data-dir=" + profile,
 		"--remote-debugging-port=0",
 		"--no-first-run",
@@ -119,8 +121,9 @@ try {
 	)
 		.trim()
 		.split("\n")
-	assert(windowIds.length === 1 && /^\d+$/u.test(windowIds[0]!), "Cannot identify the fixture's native window")
-	await $`${xdo} windowfocus --sync ${windowIds[0]}`.quiet()
+	const windowId = windowIds[0]
+	assert(windowIds.length === 1 && windowId && /^\d+$/u.test(windowId), "Cannot identify the fixture's native window")
+	await $`${xdo} windowfocus --sync ${windowId}`.quiet()
 	const visibleWindows = async () =>
 		(await $`${xdo} search --onlyvisible --pid ${chrome.pid}`.text()).trim().split("\n")
 	const beforeMenu = new Set(await visibleWindows())
