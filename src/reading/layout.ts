@@ -15,7 +15,7 @@ export function shouldScrollToWord(top: number, bottom: number, viewportHeight: 
 }
 
 export function paintReaderHighlight(range: Range | null) {
-	if (range === null || CSS.highlights === undefined) {
+	if (range == null || CSS.highlights == null) {
 		CSS.highlights?.delete(currentWordHighlight)
 		return
 	}
