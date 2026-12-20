@@ -26,7 +26,7 @@ function pageAddress() {
 	return `${location.origin}${location.pathname}${location.search}`
 }
 
-/** A text-free wrapper page can still carry the PDF in its viewer frame. */
+// A wrapper page can put the PDF in an iframe.
 function embeddedPdf() {
 	for (const candidate of document.querySelectorAll("iframe")) if (isEmbeddedPdfUrl(candidate.src)) return candidate.src
 	return undefined
@@ -45,7 +45,6 @@ export default defineContentScript({
 		let extensionPoint: ReadingPoint | undefined
 		let sourceUrl = pageAddress()
 		let navigationTimer: ReturnType<typeof setInterval> | undefined
-		const key = currentWordHighlight
 		const wordStyle = document.createElement("style")
 		wordStyle.textContent = currentWordStyle
 		const hostStyle = document.createElement("style")
@@ -59,7 +58,7 @@ export default defineContentScript({
 			continuationPoint = undefined
 			extensionPoint = undefined
 			session.close()
-			CSS.highlights?.delete(key)
+			CSS.highlights?.delete(currentWordHighlight)
 			wordStyle.remove()
 			hostStyle.remove()
 		}
@@ -87,7 +86,7 @@ export default defineContentScript({
 				return next?.document
 			},
 			replaced() {
-				CSS.highlights?.delete(key)
+				CSS.highlights?.delete(currentWordHighlight)
 			},
 			close,
 			resize(size) {
@@ -115,14 +114,14 @@ export default defineContentScript({
 							? captureWebSelection()
 							: { selected: captureDocument("article"), point: undefined, next: undefined }
 					sourceUrl = pageAddress()
-					const open = frame?.isConnected
-					if (!open) close()
+					const openFrame = frame?.isConnected ? frame : undefined
+					if (!openFrame) close()
 					continuationPoint = captured.point
 					extensionPoint = captured.next
 					session.replace(captured.selected)
-					CSS.highlights?.delete(key)
-					if (open) {
-						frame?.contentWindow?.postMessage(sourceChangedMessage(), playerOrigin)
+					CSS.highlights?.delete(currentWordHighlight)
+					if (openFrame) {
+						openFrame.contentWindow?.postMessage(sourceChangedMessage(), playerOrigin)
 						return Promise.resolve({ ok: true })
 					}
 					host = document.createElement("div")

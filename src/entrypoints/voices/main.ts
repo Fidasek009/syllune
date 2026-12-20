@@ -53,12 +53,10 @@ function setAction(button: HTMLButtonElement, icon: keyof typeof icons, label: s
 function downloadNotice(id: string, message?: string, error = false) {
 	if (message) notices.set(id, { message, error })
 	else notices.delete(id)
-	const notice = list.querySelector<HTMLParagraphElement>(`[data-voice="${id}"] .download-status`)
-	if (notice) {
-		notice.textContent = message ?? ""
-		notice.hidden = !message
-		notice.classList.toggle("error", error)
-	}
+	const notice = element<HTMLParagraphElement>(`[data-voice="${id}"] .download-status`, list)
+	notice.textContent = message ?? ""
+	notice.hidden = !message
+	notice.classList.toggle("error", error)
 }
 
 function stopPreview() {
@@ -86,10 +84,6 @@ const qualityChoices: Array<Choice> = [
 		.toSorted((a, b) => qualityRank(a) - qualityRank(b))
 		.map((quality) => ({ value: quality, label: qualityLabel(quality) })),
 ]
-/**
- * Mirrors Radix's select: 10px of collision padding against the viewport, and the
- * menu opens on the side with more room.
- */
 const collisionMargin = 10
 function filter(id: "language" | "quality", choices: Array<Choice>) {
 	const button = element<HTMLButtonElement>(`#${id}`)
@@ -273,8 +267,7 @@ function render() {
 						task.controller.signal,
 						(value) => {
 							task.fraction = value
-							const visible = list.querySelector<HTMLProgressElement>(`[data-voice="${voice.id}"] progress`)
-							if (visible) visible.value = value
+							progress.value = value
 							if (value === 1) downloadNotice(voice.id, "Finishing download…")
 						},
 						async () => {
@@ -320,7 +313,7 @@ audio.addEventListener("error", () => {
 	}
 })
 const stopWatchingVoices = onVoicesChanged((id) => {
-	// This page refreshes its own operation once its final button state is ready.
+	// The download and delete handlers refresh installed voices when they finish.
 	if (!downloads.has(id) && !deleting.has(id)) void refreshInstalled()
 })
 window.addEventListener("pagehide", () => {

@@ -5,7 +5,7 @@ import { instrumentModel } from "@/speech/instrument.ts"
 import { validateConfig } from "@/speech/voice-config.ts"
 import { browser } from "wxt/browser"
 
-/** Maintainer-only rendering in an isolated extension, using the real CPU worker. */
+/** Maintainer-only; uses the real CPU worker. */
 export async function renderVoicePreview(base: string, id: string, text: string) {
 	const voice = getVoice(id)
 	async function verified(path: string, hash: string) {

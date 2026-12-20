@@ -4,8 +4,6 @@ import type { DecoderResponse } from "./decoder-protocol.ts"
 
 import { isDecoderRequest } from "./decoder-protocol.ts"
 
-// Browsers without cross-origin isolation run one WebAssembly thread, so the
-// speech worker splits the vocoder across these workers instead.
 const base = new URL("../", self.location.href)
 ort.env.wasm.wasmPaths = new URL("ort/wasm/", base).href
 ort.env.wasm.numThreads = 1

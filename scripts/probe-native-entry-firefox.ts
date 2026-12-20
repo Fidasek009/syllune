@@ -40,6 +40,7 @@ async function consume(s: ReadableStream<Uint8Array>) {
 	for await (const c of s) log += new TextDecoder().decode(c)
 }
 const readers = Promise.all([consume(driver.stdout), consume(driver.stderr)])
+// WebDriver replies have no types here. Callers read the fields they need.
 async function command(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<any> {
 	const r = await fetch(endpoint + path, {
 		method,

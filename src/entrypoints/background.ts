@@ -34,8 +34,7 @@ export default defineBackground(() => {
 		do {
 			const tab = await browser.tabs.get(tabId).catch(() => undefined)
 			if (!tab) return undefined
-			// A loading tab can still expose its old committed URL/context. Wait before
-			// deciding whether it is our pending reader or a page the user navigated to.
+			// A loading tab can report a stale URL or context.
 			if (tab.status !== "loading") {
 				const advertised = tab.pendingUrl ?? tab.url
 				if (advertised && !isPdfReaderUrl(advertised, extensionRoot, sourceUrl, sourceTab)) {
@@ -53,8 +52,7 @@ export default defineBackground(() => {
 		throw new Error("The PDF reader is still opening. Try again when it finishes.")
 	}
 	const openPdf = async ({ tabId, sourceUrl }: { tabId: number; sourceUrl: string }) => {
-		// The native viewer exposes the selected string but never where it is,
-		// so any PDF is read in Syllune's reader, where selections map exactly.
+		// The native viewer does not expose the selection position.
 		const url = new URL(browser.runtime.getURL("/pdf.html"))
 		url.searchParams.set("src", sourceUrl)
 		url.searchParams.set("source", String(tabId))
@@ -87,8 +85,7 @@ export default defineBackground(() => {
 				[readingKeys.currentTab]: reader.id,
 			})
 			await browser.tabs.update(reader.id, { url: url.href, active: true })
-			// tabs.update resolves before the new document necessarily commits.
-			// Keep the registry lock until discovery can identify our actual page.
+			// tabs.update can resolve before the navigation commits. Hold the lock until pdfReader identifies the page.
 			if (!(await pdfReader(reader.id, sourceUrl, tabId, url.href)))
 				throw new Error("The PDF reader changed or closed before it could open. Try again.")
 		})
@@ -101,8 +98,7 @@ export default defineBackground(() => {
 		navigator.locks.request(readingLocks.session, async () => {
 			try {
 				const tab = await browser.tabs.get(tabId)
-				// Own extension tabs can omit Tab.url without the broad tabs permission.
-				// The native context-menu event supplies the invoking document URL.
+				// Extension tabs can omit Tab.url without the tabs permission. The menu event supplies the URL.
 				const documentUrl = isPdfReaderUrl(pageUrl, extensionRoot)
 					? pageUrl
 					: (tab.url ?? pageUrl ?? (await pdfContext(tabId))?.documentUrl)
@@ -128,8 +124,7 @@ export default defineBackground(() => {
 					await browser.storage.session.set({ [readingKeys.currentTab]: tabId })
 					return
 				}
-				// Inspect the loaded document, never its filename. Native PDF viewers
-				// block injection; the reader verifies bytes after explicit site access.
+				// Inspect the document, not the filename. Native PDF viewers block injection.
 				const supportedDocumentUrl = !!documentUrl && /^(?:https?|file):/u.test(documentUrl)
 				let documentType: string | undefined
 				if (supportedDocumentUrl) {
@@ -140,7 +135,7 @@ export default defineBackground(() => {
 						})
 						if (typeof result?.result === "string") documentType = result.result
 					} catch {
-						/* Protected viewers require extension-owned document access. */
+						/* Injection failed. The check below treats an unknown type as a possible PDF. */
 					}
 				}
 				if (supportedDocumentUrl && (documentType === undefined || documentType === "application/pdf")) {
@@ -181,8 +176,8 @@ export default defineBackground(() => {
 	browser.action.onClicked.addListener((tab) => {
 		if (tab.id !== undefined) void start({ tabId: tab.id, mode: "article", reveal: true, pageUrl: tab.url })
 	})
-	// Lock order is always reading session -> PDF registry -> individual PDF command.
-	// Starts and cleanup share the outer lock, so cleanup cannot erase a newer start.
+	// Take the locks in the same order everywhere: session first, then pdfReaders.
+	// start holds the session lock while it updates the registry, so cleanup cannot erase a newer start.
 	const cleanReadingTab = (tabId: number, reason: "removed" | "loading" | "complete") =>
 		navigator.locks.request(readingLocks.session, () =>
 			navigator.locks.request(readingLocks.pdfReaders, async () => {
@@ -204,8 +199,7 @@ export default defineBackground(() => {
 						readerId === tabId &&
 						(reason === "removed" || (reason === "complete" && !(await pdfContext(tabId, undefined, source))))
 					) {
-						// A controlled PDF reload retains its mapping. A committed web
-						// navigation has no matching extension context and gives the tab up.
+						// A controlled reload retains the mapping. Committed navigation has no reader context.
 						delete readers[reader]
 						stopped.add(readerId)
 						changed = true

@@ -1,5 +1,4 @@
-// web-ext exports this module but does not ship TypeScript declarations.
-// Integration tests exercise this boundary against the installed client.
+// web-ext ships no types for this module. This declaration covers only the fields the release script passes.
 declare module "web-ext/util/submit-addon" {
 	export class JwtApiAuth {
 		constructor(options: { apiKey: string; apiSecret: string })

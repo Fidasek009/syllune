@@ -122,7 +122,8 @@ async function withAmo(
 			if (path === "addons/upload/" && request.method === "POST") {
 				const data = await request.formData()
 				expect(data.get("channel")).toBe("listed")
-				const uploaded = data.get("upload") as File
+				const uploaded = data.get("upload")
+				if (!(uploaded instanceof File)) throw new Error("Expected the upload field to contain a file")
 				expect(await uploaded.arrayBuffer()).toEqual(
 					await Bun.file(join(root, ".output/read-aloud-0.1.0-firefox.zip")).arrayBuffer(),
 				)
@@ -141,7 +142,8 @@ async function withAmo(
 				return Response.json({ guid: extensionId, version: { id: 7, edit_url: "https://example.invalid/review" } })
 			}
 			if (path === `${addon}versions/7/` && request.method === "PATCH") {
-				const source = (await request.formData()).get("source") as File
+				const source = (await request.formData()).get("source")
+				if (!(source instanceof File)) throw new Error("Expected the source field to contain a file")
 				expect(await source.arrayBuffer()).toEqual(
 					await Bun.file(join(root, ".output/read-aloud-0.1.0-sources.zip")).arrayBuffer(),
 				)
@@ -210,7 +212,7 @@ test.each([false, true])("Mozilla client creates/updates listing=%s and submits 
 		expect(requests.filter((item) => item === `POST addons/addon/${extensionId}/previews/`)).toHaveLength(
 			exists ? 0 : 2,
 		)
-		// Approval is asynchronous; the pipeline must not wait for store review.
+		// Publisher must not poll for async approval.
 		expect(requests).not.toContain(`GET addons/addon/${extensionId}/versions/7/`)
 	})
 })

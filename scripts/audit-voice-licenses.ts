@@ -1,7 +1,6 @@
 import catalog from "@/speech/voices.json"
 
-// Developer audit only: retrieve pinned model cards, never models or audio.
-// This records statements and provenance; it does not infer a copyright grant.
+// Fetch only pinned model cards, never models or audio. Record provenance without inferring a grant.
 function fields(text: string, name: string) {
 	const pattern = new RegExp(`^\\s*[-*]?\\s*${name}\\s*:`, "i")
 	return text

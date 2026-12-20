@@ -1,4 +1,3 @@
-/** A local, seekable speech clip. PCM16 is supported by both browser decoders. */
 export function speechWav(pcm: Float32Array, sampleRate: number): Blob {
 	const bytes = new ArrayBuffer(44 + pcm.length * 2)
 	const view = new DataView(bytes)

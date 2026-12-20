@@ -51,7 +51,6 @@ export function isSourceChangedMessage(value: unknown): value is SourceChangedMe
 	return value != null && typeof value === "object" && "type" in value && value.type === readingMessages.sourceChanged
 }
 
-/** The source page hosts the PDF in a viewer frame, so the reader opens that document instead. */
 export function isEmbeddedPdfResult(value: unknown): value is { pdf: string } {
 	return (
 		value != null &&

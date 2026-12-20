@@ -9,7 +9,7 @@ test("PDF link annotations require a rectangle and a usable target", () => {
 	expect(isPdfLinkAnnotation({ subtype: "Link", rect, dest: [3, { name: "XYZ" }, 0, 700, 1] })).toBe(true)
 	expect(isPdfLinkAnnotation({ subtype: "Link", rect, hidden: true, url: "https://example.org/" })).toBe(false)
 	expect(isPdfLinkAnnotation({ subtype: "Text", rect, url: "https://example.org/" })).toBe(false)
-	// PDF.js exposes rejected schemes as unsafeUrl only; the guard must ignore them.
+	// PDF.js reports rejected schemes only in unsafeUrl.
 	expect(isPdfLinkAnnotation({ subtype: "Link", rect, unsafeUrl: "javascript:alert(1)" })).toBe(false)
 	expect(isPdfLinkAnnotation({ subtype: "Link", url: "https://example.org/" })).toBe(false)
 	expect(isPdfLinkAnnotation({ subtype: "Link", rect: [0, 0, 10], url: "https://example.org/" })).toBe(false)

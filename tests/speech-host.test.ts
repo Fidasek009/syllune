@@ -27,7 +27,6 @@ test("host dispatch validates payloads before invoking the registered handler", 
 	expect(await dispatch({ type: "speech-voice-deleted", id: "cs_CZ-jirka-medium" })).toEqual({ ok: true })
 	await expect(dispatch({ type: "speech-voice-deleted", id: 123 })).rejects.toThrow("Invalid speech host command")
 	expect(deleted).toEqual(["cs_CZ-jirka-medium"])
-	// Another recipient's registered command must not claim runtime replies.
 	expect(dispatch({ type: "reserve-speech-host" })).toBeUndefined()
 })
 
@@ -118,7 +117,7 @@ test("shared port routing rejects malformed requests and releases each connected
 	p.close()
 	expect(disconnected).toBe(1)
 	expect(f.cleared).toBe(2)
-	// Release clears source text but the host's sole idle clock owns disposal.
+	// Release doesn't own disposal; the idle clock does.
 	expect(f.disposed).toBe(0)
 	f.speech.dispose()
 	expect(f.disposed).toBe(1)

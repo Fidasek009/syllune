@@ -36,17 +36,15 @@ function requestClose() {
 				closeFailures = 0
 				scheduleClose()
 			} else if (++closeFailures <= MAX_CLOSE_FAILURES && alive && closeTimer === undefined) {
-				// Malformed/no replies must not create a zero-delay wakeup loop.
+				// No reply arrived, so the delay stops a zero-delay wakeup loop.
 				closeTimer = setTimeout(requestClose, CLOSE_RETRY_DELAY_MS)
 			}
 		} catch {
 			await navigator.locks.request(SPEECH_HOST_LOCK, () => {
 				if (!alive) return
-				// A service worker can disappear after claiming the close. Acquiring
-				// its lock proves that no close operation still owns that claim.
+				// The lock proves no live close still owns the claim.
 				lifetime.reopen()
-				// A failed close must not create a reconnect/wakeup loop. New reader
-				// activity resets this small retry budget and its lifetime deadline.
+				// The close failed. The retry budget stops a wakeup loop.
 				if (
 					++closeFailures <= MAX_CLOSE_FAILURES &&
 					!closeTimer &&
@@ -88,8 +86,7 @@ browser.runtime.onConnect.addListener((port) => {
 })
 const backgroundCommands = speechHostDispatcher({
 	"reserve-speech-host": () => {
-		// Only the broker sends reservations, while holding the lifetime lock.
-		// Thus any earlier claim belongs to a finished or terminated operation.
+		// The broker holds the lock, so the earlier claim has finished.
 		lifetime.reopen()
 		const reserved = lifetime.reserve(performance.now())
 		if (reserved) {
@@ -116,14 +113,14 @@ const backgroundCommands = speechHostDispatcher({
 		return { ok: true }
 	},
 	"connect-speech-host": () => {
-		const old = connectedPort
+		const previousPort = connectedPort
 		connectedPort = undefined
-		old?.disconnect()
+		previousPort?.disconnect()
 		connect()
 		return { ok: true }
 	},
 })
-// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
+// eslint-disable-next-line typescript/no-misused-promises -- the promise is the message response
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
 	if (alive && isExtensionBackgroundSender(sender, browser.runtime.id, browser.runtime.getURL("/")))
 		return backgroundCommands(message)

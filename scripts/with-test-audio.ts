@@ -1,7 +1,6 @@
 import { $ } from "bun"
 
-// Linux browser-test fixture only. No system daemon, package installation, or
-// end-user helper: a private null sink is destroyed when the probe finishes.
+// Linux tests use a private PulseAudio sink through this script. The script destroys the sink on exit.
 const root = import.meta.dir.replace(/\/scripts$/, "")
 const distribution = `${root}/.cache/test-audio/pulse`
 const moduleDirectories = await Array.fromAsync(

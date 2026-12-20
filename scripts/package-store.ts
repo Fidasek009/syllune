@@ -10,7 +10,7 @@ const dimensions: Array<[string, number, number]> = [
 	["store/assets/reading-selection.png", 1280, 800],
 	["store/assets/voices-english.png", 1280, 800],
 	["store/assets/voices-czech.png", 1280, 800],
-	...[16, 32, 48, 64, 96, 128].map((size) => [`public/icons/icon-${size}.png`, size, size] as [string, number, number]),
+	...[16, 32, 48, 64, 96, 128].map((size): [string, number, number] => [`public/icons/icon-${size}.png`, size, size]),
 ]
 for (const [path, width, height] of dimensions) {
 	const bytes = await Bun.file(path).arrayBuffer()
@@ -20,7 +20,7 @@ for (const [path, width, height] of dimensions) {
 }
 await mkdir(join(import.meta.dir, "..", ".output"), { recursive: true })
 const output = join(import.meta.dir, "..", ".output", `read-aloud-${buildVersion()}-store-assets.zip`)
-// Recreate instead of updating an existing archive, so removed files cannot linger.
+// Recreate so removed files cannot linger in an updated archive.
 if (await Bun.file(output).exists()) await Bun.file(output).delete()
 await Bun.$`zip -q -r ${output} store assets/brand public/icons PRIVACY.md LICENSE NOTICE.md SOURCE_CODE_REVIEW.md`
 console.log(`Validated artwork and packaged ${output}`)

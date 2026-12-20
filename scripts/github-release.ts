@@ -35,20 +35,19 @@ export async function publishRelease(tag: string, files: Array<string>, run: Run
 		await checked(["release", "edit", tag, "--draft=false", "--latest"])
 		return
 	}
-	// A previous publication may have succeeded despite a lost response. Never overwrite
-	// published assets: verify existing bytes and repair only missing uploads.
+	// Prior publish may have succeeded despite a lost response; verify bytes, never overwrite.
 	const temp = await mkdtemp(join(tmpdir(), "read-aloud-release-"))
 	try {
 		for (const file of files) {
-			if (!release.assets.some((asset) => asset.name === basename(file))) {
+			const name = basename(file)
+			if (!release.assets.some((asset) => asset.name === name)) {
 				await checked(["release", "upload", tag, file])
 				continue
 			}
-			await checked(["release", "download", tag, "--pattern", basename(file), "--dir", temp])
-			const downloaded = await Bun.file(join(temp, basename(file))).arrayBuffer()
+			await checked(["release", "download", tag, "--pattern", name, "--dir", temp])
+			const downloaded = await Bun.file(join(temp, name)).arrayBuffer()
 			const expected = await Bun.file(file).arrayBuffer()
-			if (!Buffer.from(downloaded).equals(Buffer.from(expected)))
-				throw new Error(`Published asset differs: ${basename(file)}`)
+			if (!Buffer.from(downloaded).equals(Buffer.from(expected))) throw new Error(`Published asset differs: ${name}`)
 		}
 	} finally {
 		await rm(temp, { recursive: true, force: true })

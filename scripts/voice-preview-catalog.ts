@@ -27,7 +27,6 @@ export function previewText(voice: Voice): string {
 	return text
 }
 
-/** Every model uses speaker zero, matching the model-card Listen button. */
 export function selectPreviewVoices(ids: Array<string>): ReadonlyArray<Voice> {
 	if (ids.length === 1 && ids[0] === "--all") return voices
 	if (!ids.length || ids.some((id) => id.startsWith("--")))
@@ -52,7 +51,6 @@ export function previewLicenseEvidence(voice: Voice) {
 	}
 }
 
-/** Verify recording identity; optionally require a particular historical renderer. */
 export async function currentPreview(
 	voice: Voice,
 	record: PreviewRecord | undefined,

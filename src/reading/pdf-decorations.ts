@@ -19,7 +19,7 @@ export type PdfReadingPage = {
 	margins: Array<MarginLine>
 }
 
-/** pdf.js any[] boundary: numbers only. */
+// pdf.js types each transform entry as any, so finiteNumber checks entries before use.
 function finiteNumber(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined
 }
@@ -35,7 +35,7 @@ function folio(text: string): MarginLine["folio"] {
 	}
 }
 
-/** Group spans by physical line so footnote markers do not become page numbers. */
+// Group by line so footnote markers aren't mistaken for folios.
 export function pdfMarginLines(
 	content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>>,
 	runs: ReadonlyArray<TextRun | undefined>,
@@ -107,7 +107,7 @@ export function pdfMarginLines(
 		if (y < 0 || y > 1 || (y > 0.18 && y < 0.82)) return []
 		// A repeated body line below a heading is not a running header.
 		if (y <= 0.18 && lines.some((other) => other.y < entry.y - 2)) return []
-		// Body lines, captions and footnotes normally have another line close by.
+		// Body, caption and footnote lines usually sit next to another line.
 		const adjacent = lines.some(
 			(other) => other !== entry && Math.abs(other.y - entry.y) < Math.max(12, entry.height * 2),
 		)

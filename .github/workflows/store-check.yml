@@ -1,6 +1,5 @@
 name: Store check
 
-# Credential validation only: no tag, upload, submission or GitHub release.
 on:
   workflow_dispatch:
     inputs:

@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-// Maintainer action only. Pins metadata/config hashes; never downloads model weights or samples.
+// Pin metadata and config hashes only. Never download model weights or samples.
 const revision = "5041a7a49ae5b3a0f30e6837769eb03fdbb231bd"
 const repository = "https://huggingface.co/rhasspy/piper-voices"
 const base = `${repository}/resolve/${revision}`

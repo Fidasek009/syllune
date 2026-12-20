@@ -52,7 +52,6 @@ async function checkCleanCodePdfInBrowser() {
 	await host({ session, command: "selection" })
 	if ((await text()).text !== "3Bad Code") throw Error("Explicit selection filtered the visible running header")
 	selection.removeAllRanges()
-	// Restore the whole-document scope through the reader's normal entry point.
 	const api = globalThis as unknown as { chrome?: typeof Browser; browser?: typeof Browser }
 	const browser = api.browser ?? api.chrome
 	if (!browser) throw Error("Extension API is unavailable")

@@ -1,5 +1,4 @@
-// Resolution's minimumReleaseAge does not recheck locked packages. This hook
-// enforces the same boundary before installation, including frozen installs.
+// Bun does not recheck locked packages. This scanner enforces the age limit here.
 export const MINIMUM_RELEASE_AGE_MS = 24 * 60 * 60 * 1000
 
 export function releaseIsOldEnough(published: unknown, now = Date.now()): boolean {
@@ -13,13 +12,11 @@ export const scanner: Bun.Security.Scanner = {
 	async scan({ packages }) {
 		const advisories: Array<Bun.Security.Advisory> = []
 		const pending = [...packages]
-		// Bound registry traffic, and discard metadata after each invocation.
 		await Promise.all(
 			Array.from({ length: Math.min(8, pending.length) }, async () => {
 				for (let pkg = pending.pop(); pkg; pkg = pending.pop()) {
 					try {
-						// This project uses public npm packages only. Alternate sources
-						// cannot establish publication age using npm's version timestamps.
+						// Only npm timestamps can prove release age.
 						const tarball = new URL(pkg.tarball)
 						if (
 							!Bun.semver.satisfies(pkg.version, "*") ||

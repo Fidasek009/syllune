@@ -38,7 +38,6 @@ test("one connection does not consume another pending reader's preparation lease
 	lifetime.reserve(200)
 	lifetime.connect("first")
 	lifetime.disconnect("first", 300)
-	// Post-disconnect retention is longer than the outstanding lease.
 	expect(lifetime.closeDelay(300)).toBe(SPEECH_HOST_RETENTION_MS)
 	expect(lifetime.connect("second")).toBe(true)
 	expect(lifetime.closeDelay(300 + SPEECH_HOST_RETENTION_MS)).toBeUndefined()
@@ -51,7 +50,6 @@ test("an unused preparation expires and a claimed close rejects late connections
 	expect(lifetime.reserve(20 + SPEECH_HOST_LEASE_MS)).toBe(false)
 	expect(lifetime.connect("late")).toBe(false)
 	expect(lifetime.claimClose(20 + SPEECH_HOST_LEASE_MS)).toBe(false)
-	// A failed close is rolled back before another preparation acquires the lock.
 	lifetime.reopen()
 	expect(lifetime.reserve(20 + SPEECH_HOST_LEASE_MS)).toBe(true)
 	expect(lifetime.connect("retry")).toBe(true)

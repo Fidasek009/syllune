@@ -16,7 +16,7 @@ const server = Bun.serve({
 const extension = `${projectRoot}/.output/chrome-mv3`
 const view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
 
-/** Self-contained: runs on the extension's voice catalog page. */
+// pageScript serializes this function. Keep the function self-contained.
 function selectLanguage(language: string) {
 	const trigger = document.querySelector<HTMLButtonElement>("#language")
 	const option = document.querySelector<HTMLElement>(`#language-menu [role=option][data-value="${language}"]`)

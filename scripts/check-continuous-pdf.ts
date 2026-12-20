@@ -1,7 +1,7 @@
 import type { ReaderResponse } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 
-/** Serialized into the extension reader, with later PDF worker requests held by the test gate. */
+/** The harness serializes this function into the reader page. The test gate holds later PDF requests. */
 export async function checkContinuousPdf() {
 	const globals = globalThis as unknown as {
 		chrome: typeof browser

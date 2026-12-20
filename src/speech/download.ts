@@ -18,11 +18,10 @@ export class DownloadError extends Error {
 
 type DownloadOptions = {
 	signal: AbortSignal
-	/** Pinned decoded file size, when known. Never trust Content-Length as the limit. */
+	/** Never trust Content-Length. */
 	bytes?: number
 	maxBytes: number
 	onProgress?: (received: number) => void
-	/** Inactivity only; a progressing transfer has no total time limit. */
 	idleTimeoutMs?: number
 }
 

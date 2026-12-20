@@ -38,8 +38,7 @@ function* fields(bytes: Uint8Array, start = 0, limit = bytes.length): Generator<
 			payload = afterLength
 			cursor = payload + length
 		} else if (wire === 0) {
-			// Generic protobuf int64 fields can consume ten bytes. We only read
-			// the values of the small positive decoder strides below.
+			// A protobuf int64 varint can take up to 10 bytes. The code only reads small stride values from varint fields.
 			let count = 0
 			do {
 				if (cursor >= limit || ++count > 10) throw new Error("Malformed ONNX varint")
@@ -99,7 +98,8 @@ function fieldText(bytes: Uint8Array, field?: Field): string {
 
 function shareExpressions(bytes: Uint8Array, graph: Array<Field>): Array<Uint8Array> {
 	const original = (field: Field) => bytes.subarray(field.start, field.end)
-	// Quantization annotations and nested graphs can refer to the original tensor names.
+	// Graph field 14 holds quantization annotations, and nested graphs can refer to
+	// tensor names from the original graph. Renaming an output would break those references.
 	if (graph.some(({ number }) => number === 14)) return graph.map(original)
 	const nodes = new Map<Field, Array<Field>>()
 	for (const field of graph) {
@@ -140,7 +140,8 @@ function shareExpressions(bytes: Uint8Array, graph: Array<Field>): Array<Uint8Ar
 			node.find(({ number }) => number === 4),
 		)
 		const attributes = node.filter(({ number }) => number === 5)
-		// The standard domain and overload rules determine which implementation runs.
+		// Node fields 7 and 8 hold the domain and overload. A non-empty value in
+		// either field selects a different operator than the default domain and overload.
 		if (
 			names.length === 1 &&
 			output &&
@@ -191,13 +192,17 @@ function shareExpressions(bytes: Uint8Array, graph: Array<Field>): Array<Uint8Ar
 	return result
 }
 
+function modelGraph(bytes: Uint8Array): Field {
+	const graphs = [...fields(bytes)].filter((field) => field.number === 7 && field.wire === 2)
+	const graph = graphs[0]
+	if (graphs.length !== 1 || !graph) throw new Error("Voice must contain exactly one ONNX graph")
+	return graph
+}
+
 /** Expose VITS durations and merge repeated deterministic graph operations. */
 export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 	const bytes = new Uint8Array(source)
-	const graphs = [...fields(bytes)].filter((field) => field.number === 7 && field.wire === 2)
-	if (graphs.length !== 1) throw new Error("Voice must contain exactly one ONNX graph")
-	const graph = graphs[0]
-	if (!graph) throw new Error("Voice must contain exactly one ONNX graph")
+	const graph = modelGraph(bytes)
 	const graphFields = [...fields(bytes, graph.payload, graph.end)]
 	const ceils: Array<string> = []
 	let upsamplers = 0,
@@ -210,8 +215,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 			return value ? decoder.decode(bytes.subarray(value.payload, value.end)) : ""
 		}
 		if (text(4) === "Ceil") ceils.push(text(2))
-		// Node names are optional exporter metadata, not graph semantics. Older
-		// catalog exports use names such as ConvTranspose_5875 instead of /dec/ups.
+		// Exporters set node names inconsistently, so this code matches on the operator
+		// type in node field 4 instead of the name in field 3.
 		if (text(4) === "ConvTranspose") {
 			upsamplers++
 			let stride: number | undefined
@@ -220,9 +225,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 				const name = members.find((member) => member.number === 1)
 				if (!name || decoder.decode(bytes.subarray(name.payload, name.end)) !== "strides") continue
 				const values = members.filter((member) => member.number === 8)
-				if (values.length !== 1) throw new Error("Unsupported ONNX decoder strides")
 				const value = values[0]
-				if (!value) throw new Error("Unsupported ONNX decoder strides")
+				if (values.length !== 1 || !value) throw new Error("Unsupported ONNX decoder strides")
 				const [number, after] = readInteger(bytes, value.payload, value.end)
 				if (after !== value.end || number < 1) throw new Error("Unsupported ONNX decoder stride")
 				stride = number
@@ -235,7 +239,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 		throw new Error("This voice has an unsupported timing graph")
 	const name = "read_aloud_durations"
 	const node = join(string(1, ceils[0]), string(2, name), string(3, name), string(4, "Identity"))
-	// ValueInfoProto -> TypeProto.tensor_type -> Tensor{elem_type, shape}
+	// ValueInfoProto field 2 holds a TypeProto.
+	// TypeProto field 1, tensor_type, holds elem_type in field 1 and shape in field 2.
 	const shape = join(message(1, scalar(1, 1)), message(1, scalar(1, 1)), message(1, string(2, "tokens")))
 	const tensor = join(scalar(1, 1), message(2, shape))
 	const info = join(string(1, name), message(2, message(1, tensor)))
@@ -258,7 +263,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 	)
 }
 
-/** TensorProto dims are repeated int64, packed by newer exporters and plain by older ones. */
+/** TensorProto field 1, dims, holds packed int64 values in newer exporters
+ * and plain int64 values in older exporters. */
 function tensorDims(bytes: Uint8Array, initializer: Field): Array<number> {
 	const dims: Array<number> = []
 	for (const member of fields(bytes, initializer.payload, initializer.end)) {
@@ -274,7 +280,10 @@ function tensorDims(bytes: Uint8Array, initializer: Field): Array<number> {
 	return dims
 }
 
-/** Decoder context in latent frames; keeps split windows numerically identical. */
+/**
+ * Split decoder windows include this many latent context frames on each side.
+ * The context keeps split output numerically identical to unsplit output.
+ */
 export const DECODER_CONTEXT_FRAMES = 13
 
 export type SplitVoice = {
@@ -289,7 +298,7 @@ function memberText(bytes: Uint8Array, field: Field, number: number): string {
 	)
 }
 
-/** ValueInfoProto names live in field 1; TensorProto names live in field 8. */
+/** ValueInfoProto stores its name in field 1. TensorProto stores its name in field 8. */
 function valueName(bytes: Uint8Array, field: Field): string {
 	return memberText(bytes, field, 1)
 }
@@ -306,10 +315,7 @@ function initializerName(bytes: Uint8Array, field: Field): string {
  */
 export function splitVoice(source: ArrayBuffer): SplitVoice {
 	const bytes = new Uint8Array(source)
-	const graphs = [...fields(bytes)].filter((field) => field.number === 7 && field.wire === 2)
-	if (graphs.length !== 1) throw new Error("Voice must contain exactly one ONNX graph")
-	const graph = graphs[0]
-	if (!graph) throw new Error("Voice must contain exactly one ONNX graph")
+	const graph = modelGraph(bytes)
 	const graphFields = [...fields(bytes, graph.payload, graph.end)]
 	if (graphFields.some(({ number }) => number === 14 || number === 15))
 		throw new Error("Voice graph contains quantization or sparse annotations")
@@ -338,10 +344,9 @@ export function splitVoice(source: ArrayBuffer): SplitVoice {
 	const outputFields = graphFields.filter((field) => field.number === 12 && field.wire === 2)
 	const durationOutput = outputFields.find((field) => valueName(bytes, field) === "read_aloud_durations")
 	const waveformOutputs = outputFields.filter((field) => field !== durationOutput)
-	if (!durationOutput || waveformOutputs.length !== 1)
-		throw new Error("Voice must expose one waveform and one duration output")
 	const waveformOutput = waveformOutputs[0]
-	if (!waveformOutput) throw new Error("Voice must expose one waveform and one duration output")
+	if (!durationOutput || waveformOutputs.length !== 1 || !waveformOutput)
+		throw new Error("Voice must expose one waveform and one duration output")
 
 	const producer = new Map<string, number>()
 	for (const [index, node] of nodes.entries()) for (const name of node.outputs) producer.set(name, index)
@@ -360,8 +365,7 @@ export function splitVoice(source: ArrayBuffer): SplitVoice {
 		}
 		return visited
 	}
-	// The waveform is the upsampling half of the vocoder. Its first transposed
-	// convolution divides that half from the encoder and flow that run once.
+	// The first ConvTranspose node divides the encoder and flow, which run once, from the vocoder.
 	const waveform = ancestors([valueName(bytes, waveformOutput)])
 	const upsamplers = [...waveform].filter((index) => nodes[index]?.op === "ConvTranspose").toSorted((a, b) => a - b)
 	const first = upsamplers[0]
@@ -370,8 +374,7 @@ export function splitVoice(source: ArrayBuffer): SplitVoice {
 	if (!latent) throw new Error("Voice vocoder has no latent input")
 	const feeding = ancestors([latent])
 	const decoderNodes = new Set([...waveform].filter((index) => !feeding.has(index)))
-	// Shared stateless operations may feed both halves; duplicate them into the
-	// decoder rather than moving them out of the encoder.
+	// The decoder copies shared stateless operations that feed it. The encoder keeps its original nodes.
 	const pending = [...decoderNodes]
 	while (pending.length) {
 		const index = pending.pop()
@@ -397,9 +400,8 @@ export function splitVoice(source: ArrayBuffer): SplitVoice {
 			const name = members.find((member) => member.number === 1 && member.wire === 2)
 			if (!name || fieldText(bytes, name) !== "strides") continue
 			const values = members.filter((member) => member.number === 8)
-			if (values.length !== 1) throw new Error("Unsupported ONNX decoder strides")
 			const value = values[0]
-			if (!value) throw new Error("Unsupported ONNX decoder strides")
+			if (values.length !== 1 || !value) throw new Error("Unsupported ONNX decoder strides")
 			const [stride, after] = readInteger(bytes, value.payload, value.end)
 			if (after !== value.end || stride < 1) throw new Error("Unsupported ONNX decoder stride")
 			return stride

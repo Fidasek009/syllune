@@ -4,7 +4,7 @@ import { voiceStore } from "@/speech/voice-store.ts"
 
 import { pageScript } from "./page-script.ts"
 
-/** Abort a real IDB delete in the catalog; this is injected only into test copies. */
+// Test copies only. Abort the real IndexedDB delete.
 async function abortVoiceDeletion(id: string, schema: typeof voiceStore) {
 	const page = window as Window & { browser?: typeof browser; chrome?: typeof browser }
 	const api = page.browser ?? page.chrome
@@ -45,7 +45,6 @@ async function abortVoiceDeletion(id: string, schema: typeof voiceStore) {
 	try {
 		button.click()
 		const deadline = performance.now() + 5000
-		// Set asynchronously by the patched transaction above; poll until deadline.
 		for (;;) {
 			if (aborted && !button.disabled && card.textContent?.includes("could not be deleted")) break
 			if (performance.now() >= deadline) break

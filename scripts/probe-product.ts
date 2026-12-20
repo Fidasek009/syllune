@@ -1,3 +1,4 @@
+import type { SpeechPerformance } from "@/speech/diagnostics.ts"
 import type { browser } from "wxt/browser"
 
 import { readingChunks, sentenceTarget } from "@/reading/chunks.ts"
@@ -29,8 +30,6 @@ import {
 	verifySelectionReplay,
 } from "./reader-scenarios.ts"
 
-// This copied test manifest grants only the fixture origin. Native action /
-// context-menu activation and the activeTab grant are not covered by this test.
 const root = projectRoot
 const extension = `${root}/.cache/product-probe/chromium`
 await copyProbeExtension("chrome", extension)
@@ -50,7 +49,15 @@ const server = Bun.serve({
 		),
 })
 const view = await createChromeProbe(extension, ["--enable-unsafe-extension-debugging"])
+
+type CdpTarget = { targetId: string; type: string; url: string }
+type CdpTargets = { targetInfos: Array<CdpTarget> }
+type CdpSession = { sessionId: string }
+type ProbeMenuResult = { ok?: boolean; error?: string }
+type LastPerformance = { lastSpeechPerformance?: SpeechPerformance }
+
 let sequence = 0
+// CDP responses vary by method. The transport returns any and callers read their own fields.
 const calls = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
 view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
 	const message = JSON.parse(event.data.message)
@@ -97,7 +104,7 @@ const remote = async (session: string, expression: string, userGesture = false, 
 	return result.result.value
 }
 
-/** Self-contained: the player iframe runs this through the page driver. */
+/** Self-contained for pageScript. */
 async function chromeReaderContract() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const tab = await api.tabs.getCurrent()
@@ -200,13 +207,18 @@ try {
 		"Redundant Czech region label remains",
 	)
 	await view.evaluate("chrome.storage.local.set({voice:'en_US-ljspeech-medium#999'})")
-	const tab: any = await view.evaluate(`chrome.tabs.create({url:${JSON.stringify(server.url.href)}, active:true})`)
-	const targets = await view.cdp<any>("Target.getTargets")
+	const tab = await view.evaluate<{ id: number }>(
+		`chrome.tabs.create({url:${JSON.stringify(server.url.href)}, active:true})`,
+	)
+	const targets = await view.cdp<CdpTargets>("Target.getTargets")
 	const target = targets.targetInfos.find(
-		(candidate: any) => candidate.type === "page" && candidate.url.startsWith(server.url.href),
+		(candidate) => candidate.type === "page" && candidate.url.startsWith(server.url.href),
 	)
 	assert(target, "Fixture tab missing")
-	const { sessionId } = await view.cdp<any>("Target.attachToTarget", { targetId: target.targetId, flatten: false })
+	const { sessionId } = await view.cdp<CdpSession>("Target.attachToTarget", {
+		targetId: target.targetId,
+		flatten: false,
+	})
 	const evaluate = (expression: string, contextId?: number) => remote(sessionId, expression, false, contextId)
 	await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('#selection')"), Boolean)
 	await view.evaluate(`chrome.scripting.executeScript({target:{tabId:${tab.id}},files:['content-scripts/reader.js']})`)
@@ -218,14 +230,14 @@ try {
 			contexts.push(m.params.context)
 	})
 	await call(sessionId, "Runtime.enable")
-	const started = await view.evaluate<any>(
+	const started = await view.evaluate<ProbeMenuResult>(
 		`chrome.runtime.sendMessage({type:'probe-context-menu',info:{menuItemId:'read-selection'},tab:{id:${tab.id}}})`,
 	)
 	assert(started?.ok, started?.error ?? "Reader did not start")
 	const playerTarget = await waitFor<{ targetId: string } | undefined>(
 		async () => {
-			const candidateTargets = await view.cdp<any>("Target.getTargets")
-			return candidateTargets.targetInfos.find((candidate: any) =>
+			const candidateTargets = await view.cdp<CdpTargets>("Target.getTargets")
+			return candidateTargets.targetInfos.find((candidate) =>
 				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
 			)
 		},
@@ -234,7 +246,7 @@ try {
 	)
 	assert(playerTarget, "The embedded player target is missing")
 	const playerSession = (
-		await view.cdp<any>("Target.attachToTarget", { targetId: playerTarget.targetId, flatten: false })
+		await view.cdp<CdpSession>("Target.attachToTarget", { targetId: playerTarget.targetId, flatten: false })
 	).sessionId
 	await call(playerSession, "Runtime.enable")
 	const player = (expression: string, userGesture = false) => remote(playerSession, expression, userGesture)
@@ -358,7 +370,7 @@ try {
 			try {
 				console.log("Isolated world highlights:", await evaluate("Array.from(CSS.highlights.keys())", context.id))
 			} catch {
-				// Isolated worlds may be unavailable in some contexts.
+				// This context may not expose CSS highlights.
 			}
 		}
 		const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
@@ -374,7 +386,6 @@ try {
 		"An aborted deletion interrupted the installed voice",
 	)
 	console.log("Aborted voice deletion retained the voice and active reader without a committed notification.")
-	// A delayed delete notification must not stop a voice that is installed again.
 	await view.evaluate(
 		"chrome.storage.local.set({voiceChange:{id:'en_US-ljspeech-medium',deleted:true,revision:crypto.randomUUID()}})",
 	)
@@ -385,7 +396,8 @@ try {
 		),
 		"A stale deletion notification interrupted an installed voice",
 	)
-	const cold = (await view.evaluate<any>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+	const cold = (await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')"))
+		.lastSpeechPerformance
 	console.log("Cold first-buffer timings:", JSON.stringify(cold))
 	const volume = await player(checkVolume)
 	console.log("Volume controls:", JSON.stringify(volume))
@@ -549,35 +561,38 @@ try {
 	const selectedText = recoveredScope.text
 	await waitFor(
 		async () =>
-			(await view.evaluate<any>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance?.recordedAt,
-		(value) => value !== cold.recordedAt,
+			(await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+				?.recordedAt,
+		(value) => value !== cold?.recordedAt,
 	)
-	const warm = (await view.evaluate<any>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+	const warm = (await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')"))
+		.lastSpeechPerformance
 	console.log("Warm first-buffer timings:", JSON.stringify(warm))
-	// Chrome can suspend the extension service worker while the reader is
-	// paused. Its termination must not evict the offscreen speech session.
+	// Chrome may suspend the paused worker; its death must not evict speech.
 	await player("document.querySelector('#play').click()")
 	await view.cdp("ServiceWorker.enable")
-	const worker = (await view.cdp<any>("Target.getTargets")).targetInfos.find(
-		(candidate: any) => candidate.type === "service_worker" && candidate.url.startsWith(`chrome-extension://${id}/`),
+	const worker = (await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find(
+		(candidate) => candidate.type === "service_worker" && candidate.url.startsWith(`chrome-extension://${id}/`),
 	)
 	assert(worker, "Extension service worker was not found before the restart check")
 	await view.cdp("ServiceWorker.stopAllWorkers")
 	await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.some(
-				(candidate: any) => candidate.targetId === worker.targetId,
+			(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.some(
+				(candidate) => candidate.targetId === worker.targetId,
 			),
 		(exists) => !exists,
 	)
 	await player("document.querySelector('#next').click()")
 	await waitFor(
 		async () =>
-			(await view.evaluate<any>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance?.recordedAt,
-		(value) => value !== warm.recordedAt,
+			(await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+				?.recordedAt,
+		(value) => value !== warm?.recordedAt,
 	)
-	const resumed = (await view.evaluate<any>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
-	assert(resumed.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
+	const resumed = (await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')"))
+		.lastSpeechPerformance
+	assert(resumed?.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
 	if ((await player("document.querySelector('#play').getAttribute('aria-label')")) === "Play")
 		await player("document.querySelector('#play').click()")
 	console.log("Paused reader retained its speech session after service-worker termination.")
@@ -606,11 +621,9 @@ try {
 			throw error
 		}
 	}
-	// The worker-restart check advances playback. Start the selected passage
-	// again so the following navigation assertions have a known scope and cursor.
 	await evaluate("window.getSelection().selectAllChildren(document.querySelector('#warm-selection'))")
 	await player("probeHighlights.length=0")
-	const navigationReset = await view.evaluate<any>(
+	const navigationReset = await view.evaluate<ProbeMenuResult>(
 		`chrome.runtime.sendMessage({type:'probe-context-menu',tab:{id:${tab.id}},info:{menuItemId:'read-selection',pageUrl:${JSON.stringify(server.url.href)}}})`,
 	)
 	assert(navigationReset?.ok, `Selection restart failed: ${JSON.stringify(navigationReset)}`)
@@ -646,28 +659,29 @@ try {
 		(await evaluate("document.querySelectorAll('[data-read-aloud]').length")) === 1,
 		"Reinjection left stale message listeners",
 	)
-	// Closing the source also exercises production cleanup after reinjection.
 	await view.evaluate(`chrome.tabs.remove(${tab.id})`)
 	await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.some((candidate: any) =>
+			(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.some((candidate) =>
 				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
 			),
 		(exists) => !exists,
 	)
 	console.log("Testing sentence navigation on the actual MD Dash benchmark.")
-	const mdTab: any = await view.evaluate(
+	const mdTab = await view.evaluate<{ id: number }>(
 		`chrome.tabs.create({url:'https://filipkrasa.salonek.org/projects/md-dash/',active:true})`,
 	)
-	const mdTarget = await waitFor<any>(
+	const mdTarget = await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.find(
-				(candidate: any) => candidate.url === "https://filipkrasa.salonek.org/projects/md-dash/",
+			(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find(
+				(candidate) => candidate.url === "https://filipkrasa.salonek.org/projects/md-dash/",
 			),
 		Boolean,
 	)
-	const mdSession = (await view.cdp<any>("Target.attachToTarget", { targetId: mdTarget.targetId, flatten: false }))
-		.sessionId
+	assert(mdTarget, "MD Dash target is missing")
+	const mdSession = (
+		await view.cdp<CdpSession>("Target.attachToTarget", { targetId: mdTarget.targetId, flatten: false })
+	).sessionId
 
 	await waitFor(
 		() =>
@@ -681,21 +695,22 @@ try {
 		`chrome.scripting.executeScript({target:{tabId:${mdTab.id}},files:['content-scripts/reader.js']})`,
 	)
 	const captureStarted = performance.now()
-	const mdStarted = await view.evaluate<any>(
+	const mdStarted = await view.evaluate<ProbeMenuResult>(
 		`chrome.runtime.sendMessage({type:'probe-context-menu',info:{menuItemId:'read-article'},tab:{id:${mdTab.id}}})`,
 	)
 	const mdCaptureMs = performance.now() - captureStarted
 	assert(mdStarted?.ok, mdStarted?.error ?? "MD Dash article capture failed")
 	console.log("MD Dash article capture and reader creation:", mdCaptureMs.toFixed(1), "ms")
-	const mdPlayer = await waitFor<any>(
+	const mdPlayer = await waitFor(
 		async () =>
-			(await view.cdp<any>("Target.getTargets")).targetInfos.find((candidate: any) =>
+			(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find((candidate) =>
 				candidate.url.startsWith(`chrome-extension://${id}/player.html`),
 			),
 		Boolean,
 	)
+	assert(mdPlayer, "MD Dash player target is missing")
 	const mdPlayerSession = (
-		await view.cdp<any>("Target.attachToTarget", { targetId: mdPlayer.targetId, flatten: false })
+		await view.cdp<CdpSession>("Target.attachToTarget", { targetId: mdPlayer.targetId, flatten: false })
 	).sessionId
 	const mdControl = (expression: string, userGesture = false) => remote(mdPlayerSession, expression, userGesture)
 	await call(mdSession, "Page.bringToFront")

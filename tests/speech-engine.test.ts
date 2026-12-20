@@ -59,7 +59,7 @@ function fixture(
 								})
 					void (async () => {
 						const data = await response
-						if (!state.terminated) messageListener?.({ data } as MessageEvent<unknown>)
+						if (!state.terminated) messageListener?.(new MessageEvent("message", { data }))
 					})()
 				},
 			}
@@ -165,7 +165,6 @@ test("cancelled GPU failures do not start CPU fallback", async () => {
 	await expect(stale).rejects.toMatchObject({ name: "AbortError" })
 	expect(f.workers.map(({ backend }) => backend)).toEqual(["cpu", "gpu"])
 	expect(await f.runtime.gpuAvailable()).toBe(false)
-	// Only an explicit subsequent request initializes CPU, reusing the bytes.
 	await f.engine.synthesize("hello again", 1)
 	expect(f.workers.map(({ backend }) => backend)).toEqual(["cpu", "gpu", "cpu"])
 	expect(f.reads).toBe(1)

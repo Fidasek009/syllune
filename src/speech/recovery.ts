@@ -17,7 +17,6 @@ export async function synthesizeWithRecovery(
 			parts.push({ clip: await synthesize(input), offset })
 		} catch (error) {
 			if (!(error instanceof SpeechTextError)) throw error
-			// At most 15 attempts per normal reading chunk; never retry indefinitely.
 			const spaces = [...input.matchAll(/\s+/gu)].filter(
 				(space) => space.index > 0 && space.index + space[0].length < input.length,
 			)
@@ -28,9 +27,10 @@ export async function synthesizeWithRecovery(
 				skipped = true
 				return
 			}
+			// At most 15 attempts per normal reading chunk; never retry indefinitely.
 			const right = middle.index + middle[0].length
-			if (middle.index) await visit(input.slice(0, middle.index), offset, depth + 1)
-			if (right < input.length) await visit(input.slice(right), offset + right, depth + 1)
+			await visit(input.slice(0, middle.index), offset, depth + 1)
+			await visit(input.slice(right), offset + right, depth + 1)
 		}
 	}
 	await visit(text, 0, 0)

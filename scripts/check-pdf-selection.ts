@@ -5,7 +5,6 @@ import { pageScript } from "./page-script.ts"
 
 type ProbeWindow = Window & { browser?: typeof browser; chrome?: typeof browser }
 
-/** Self-contained acceptance assertions serialized into the real extension PDF tab. */
 async function checkPdfSelectionInBrowser() {
 	function element<T extends Element>(selector: string): T {
 		const node = document.querySelector<T>(selector)
@@ -23,6 +22,7 @@ async function checkPdfSelectionInBrowser() {
 	}
 	function record(value: unknown): Record<string, unknown> {
 		if (!value || typeof value !== "object") throw Error("Invalid PDF probe response")
+		// The guard above proves value is an object. Cast it to the Record shape callers read.
 		return value as Record<string, unknown>
 	}
 	function highlightRange(): Range {
@@ -65,10 +65,10 @@ async function checkPdfSelectionInBrowser() {
 	const extension = frameWindow.browser ?? frameWindow.chrome
 	if (!extension) throw Error("PDF player extension APIs are unavailable")
 	const { tabs } = extension
-	// Keep only parent-owned data: Firefox invalidates objects from a closed iframe.
+	// Firefox invalidates a closed iframe's objects.
 	const tab = { id: requiredTabId((await tabs.getCurrent())?.id) }
 	const read = async (mode: "article" | "selection", allowError = false) => {
-		// Use the same background->reader route as the production context menu.
+		// Use the production context-menu route. Direct host calls would bypass it.
 		const result = record(
 			await api.runtime.sendMessage({
 				type: "probe-context-menu",
@@ -93,7 +93,7 @@ async function checkPdfSelectionInBrowser() {
 	const ending = "open-source project."
 	const end = full.indexOf(ending, start) + ending.length
 	if (abstract < 0 || start < abstract || end < start) throw Error("Abstract fixture not found")
-	// Select real lazy-rendered text before any highlight can repair its mappings.
+	// Scrolling renders the page before highlight repairs its mappings.
 	const abstractPage = element<HTMLElement>(".pdf-page:nth-child(6)")
 	abstractPage.scrollIntoView()
 	let first: Text | undefined, last: Text | undefined
@@ -148,8 +148,7 @@ async function checkPdfSelectionInBrowser() {
 		const crossesPages =
 			range.startContainer.parentElement?.closest(".pdf-page") !==
 			range.endContainer.parentElement?.closest(".pdf-page")
-		// A cross-page selection includes raw headers and footers omitted from article mode.
-		// Hyphenation and layout spacing have separate exact assertions below.
+		// Cross-page text includes raw headers/footers; hyphenation is asserted separately.
 		const printed = range.toString().replaceAll(/[-\u2010\u2011\u00ad\s]/gu, "")
 		pageSelection().removeAllRanges()
 		pageSelection().addRange(range)
@@ -164,7 +163,7 @@ async function checkPdfSelectionInBrowser() {
 			}
 		}
 		const actual = await documentText()
-		// Lazy page joins can differ in whitespace after a leading margin line is removed.
+		// Lazy joins can differ in whitespace.
 		let mismatch: boolean
 		if (continuous)
 			mismatch = actual.replaceAll(/\s+/gu, " ").trim() !== full.slice(from).replaceAll(/\s+/gu, " ").trim()
@@ -207,7 +206,7 @@ async function checkPdfSelectionInBrowser() {
 	selection.removeAllRanges()
 	selection.addRange(caret)
 	const rejected = await read("selection", true)
-	if (!rejected?.error || (await documentText()) !== partial) throw Error("Empty PDF selection started reading")
+	if (!rejected.error || (await documentText()) !== partial) throw Error("Empty PDF selection started reading")
 	const empty = await host({ session, command: "selection" })
 	if (!("text" in empty) || empty.text !== null || (await documentText()) !== partial)
 		throw Error("Play without a selection replaced the reading scope")
@@ -295,7 +294,7 @@ async function checkPdfSelectionInBrowser() {
 			setTimeout(resolve, 25)
 		})
 	if (!document.querySelector("iframe")) throw Error("PDF context-menu command did not reopen the player")
-	if (!restart?.omittedUrl) throw Error("PDF restart test did not exercise missing Tab.url")
+	if (!restart.omittedUrl) throw Error("PDF restart test did not exercise missing Tab.url")
 	const oldSession = session
 	session = new URL(element<HTMLIFrameElement>("iframe").src).hash.slice(1)
 	if (session === oldSession) throw Error("PDF restart reused a closed session")
@@ -334,7 +333,7 @@ async function checkPdfSelectionInBrowser() {
 			await new Promise<void>((resolve) => {
 				setTimeout(resolve, 50)
 			})
-		// Let the background consume the source tab's initial loading event before mapping it.
+		// Let the background consume the initial load event first.
 		await new Promise<void>((resolve) => {
 			setTimeout(resolve, 500)
 		})
@@ -403,7 +402,7 @@ async function checkPdfSelectionInBrowser() {
 			return typeof entry?.url === "string" ? new URL(entry.url) : undefined
 		}
 		const firstResult = await invoke()
-		if (!firstResult?.ok) throw Error("First native PDF read failed: " + JSON.stringify(firstResult))
+		if (!firstResult.ok) throw Error("First native PDF read failed: " + JSON.stringify(firstResult))
 		const readers = await readerMap()
 		const matching = Object.entries(readers).filter(([, source]) => source === secondSource.id)
 		const matchingEntry = matching[0]
@@ -413,13 +412,12 @@ async function checkPdfSelectionInBrowser() {
 					JSON.stringify({ first: firstResult, readers, source: await api.tabs.get(secondSource.id), sourceUrl }),
 			)
 		secondReader = Number(matchingEntry[0])
-		// The browser never exposes a native-viewer selection's position, so the
-		// reader owns every selection and nothing is staged between tabs.
+		// Native viewer exposes no selection position; the reader owns it.
 		if (navigation(firstResult)?.searchParams.has("selection") ?? true)
 			throw Error("Native PDF reading staged a selection handoff")
 		const beforeRepeat = await api.tabs.get(secondReader).catch(() => null)
 		const second = await invoke()
-		if (!second?.ok) throw Error("Second native PDF read failed: " + JSON.stringify(second))
+		if (!second.ok) throw Error("Second native PDF read failed: " + JSON.stringify(second))
 		if (!second.omittedReaderUrls) throw Error("PDF reuse did not exercise missing reader Tab.url/pendingUrl")
 		if (navigation(second)) throw Error("Repeated PDF reading navigated its reader again")
 		const updated = await readerMap()
@@ -442,15 +440,14 @@ async function checkPdfSelectionInBrowser() {
 				)
 		}
 		const concurrent = await Promise.all([invoke(), invoke()])
-		if (concurrent.some((result) => !result?.ok))
+		if (concurrent.some((result) => !result.ok))
 			throw Error("Concurrent PDF reads failed: " + JSON.stringify(concurrent))
 		const afterConcurrent = await readerMap()
 		const remaining = Object.entries(afterConcurrent).filter(([, source]) => source === secondSource.id)
 		const remainingEntry = remaining[0]
 		if (remaining.length !== 1 || !remainingEntry || Number(remainingEntry[0]) !== secondReader)
 			throw Error("Concurrent PDF reads lost their reader mapping")
-		// A mapped tab the user has navigated away from belongs to that new page.
-		// Missing tab URLs must not cause us to overwrite it or mistake it for a reader.
+		// A navigated-away tab belongs to its new page; missing URLs must not reuse it.
 		navigatedReader = secondReader
 		await api.tabs.update(navigatedReader, { url: "about:blank" })
 		const navigationDeadline = performance.now() + 5000

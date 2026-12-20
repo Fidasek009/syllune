@@ -2,7 +2,6 @@ import { MAX_VOICE_ID_LENGTH } from "./protocol.ts"
 import catalog from "./voices.json"
 import { isElapsed, isRecord, isWorkerField, workerDurationFields, type WorkerTimings } from "./worker-timings.ts"
 
-/** Configured runtime values and elapsed times only; never source text or errors. */
 const gpuFallbackReasons = [
 	"gpu-initialization-failed",
 	"gpu-inference-failed",
@@ -25,7 +24,7 @@ export type SpeechDiagnostics = {
 
 export type SpeechPerformance = {
 	timeToFirstBufferMs: number
-	/** Native `playing` event readiness; not a hardware speaker-loopback measurement. */
+	/** This comes from the native `playing` event. It is not a loopback measurement. */
 	timeToFirstAudioMs?: number
 	recordedAt: string
 } & SpeechDiagnostics
@@ -37,7 +36,7 @@ function knownVoice(id: unknown): id is string {
 	return typeof id === "string" && id.length <= MAX_VOICE_ID_LENGTH && voiceIds.has(id)
 }
 
-/** Copy an explicit allowlist at transport and persistence boundaries. */
+/** Diagnostics carry runtime values and elapsed times only. They never carry source text or errors. */
 export function speechDiagnostics(value: unknown): SpeechDiagnostics {
 	if (!isRecord(value)) return {}
 	const result: SpeechDiagnostics = {}
@@ -57,7 +56,6 @@ export function speechDiagnostics(value: unknown): SpeechDiagnostics {
 	return result
 }
 
-/** Buffer readiness and native playback readiness are distinct metrics. */
 export function firstBufferPerformance(
 	diagnostics: unknown,
 	timeToFirstBufferMs: number,

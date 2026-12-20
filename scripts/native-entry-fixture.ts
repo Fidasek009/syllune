@@ -4,7 +4,6 @@ import { $ } from "bun"
 import { observePlayerAudio } from "./check-player-controls.ts"
 import { assert, copyProbeExtension, projectRoot } from "./probe-helpers.ts"
 
-/** Fixtures select text through the DOM, then invoke the browser-owned menu. */
 export async function nativeEntryFixture(browser: "chrome" | "firefox") {
 	const voice = getVoice(
 		Bun.env.NATIVE_ENTRY_VOICE ?? (browser === "chrome" ? "en_US-ljspeech-medium" : "cs_CZ-kasandra-medium"),
@@ -66,7 +65,7 @@ export async function nativeEntryFixture(browser: "chrome" | "firefox") {
 	}
 }
 
-/** Serialized into the player solely to observe real Audio elements. */
+// Callers serialize this function with pageScript. It observes real Audio elements.
 export function nativeEntryState() {
 	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection

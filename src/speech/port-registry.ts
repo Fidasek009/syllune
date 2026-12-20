@@ -9,7 +9,6 @@ export type SpeechPort = {
 	disconnect(): void
 }
 
-/** A single routing implementation shared by the background and offscreen hosts. */
 export class SpeechPortRegistry {
 	private clients = new Map<string, SpeechPort>()
 	constructor(

@@ -5,12 +5,16 @@ const noop = () => {}
 
 test("media controls route sentence navigation and release handlers on close", () => {
 	const handlers = new Map<MediaSessionAction, MediaSessionActionHandler | null>()
-	const session = {
+	const session: MediaSession = {
 		playbackState: "none",
+		metadata: null,
 		setActionHandler(action: MediaSessionAction, handler: MediaSessionActionHandler | null) {
 			handlers.set(action, handler)
 		},
-	} as MediaSession
+		setPositionState() {},
+		setCameraActive: async () => {},
+		setMicrophoneActive: async () => {},
+	}
 	const calls: Array<string> = []
 	const controls = bindMediaSession(session, {
 		play: () => calls.push("play"),

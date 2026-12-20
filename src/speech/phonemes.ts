@@ -44,7 +44,7 @@ export type SpeechTokens = {
 	symbols: Array<string>
 }
 
-/** Shared Piper framing/padding; absent symbols never acquire a padding token. */
+/** Absent symbols never get a padding token. */
 function tokenBuilder(idMap: Readonly<Record<string, ReadonlyArray<number>>>) {
 	const tokens: SpeechTokens = { ids: [], words: [], symbols: [] }
 	const append = (symbol: string, word: SourceWord | null): boolean => {
@@ -79,7 +79,6 @@ function tokenBuilder(idMap: Readonly<Record<string, ReadonlyArray<number>>>) {
 	}
 }
 
-/** Keep the phonemizer's contextual pronunciation and original word spans together. */
 export function tokenizeEvents(
 	text: string,
 	events: ReadonlyArray<PhonemeEvent>,
@@ -87,9 +86,12 @@ export function tokenizeEvents(
 	replacements: Readonly<Record<string, ReadonlyArray<string>>> = {},
 ): SpeechTokens {
 	const offsets = [0]
-	for (const character of text) offsets.push((offsets.at(-1) ?? 0) + character.length)
-	// Use ICU word boundaries for scripts without spaces as well as English/Czech.
-	// Adjacent hyphenated parts form one written compound; inline dots do not.
+	let offset = 0
+	for (const character of text) {
+		offset += character.length
+		offsets.push(offset)
+	}
+	// ICU boundaries cover spaceless scripts; hyphens (not dots) join one word.
 	const lexical: Array<SourceWord & { compound: boolean }> = []
 	for (const part of wordSegmenter().segment(text)) {
 		if (!part.isWordLike) continue
@@ -104,8 +106,7 @@ export function tokenizeEvents(
 		if (start === undefined || !Number.isSafeInteger(event.length) || event.length < 0) return null
 		const end = offsets[event.textPosition - 1 + event.length]
 		const word = containingWord(lexical, start)
-		// eSpeak can report only a compound's prefix, or repeat a number's original
-		// length at interior positions while expanding it (including Roman numerals).
+		// eSpeak may report only a compound prefix, or repeat a number's length while expanding it.
 		if (
 			word &&
 			(event.length === 0 || word.compound || /^[\p{N}IVXLCDMivxlcdm]+$/u.test(text.slice(word.start, word.end)))
@@ -121,8 +122,7 @@ export function tokenizeEvents(
 	for (const event of events) {
 		if (event.type === "word") {
 			if (spoken && !clauseEnded) padded(" ", null)
-			// An unmappable annotation does not invalidate the pronunciation. Preserve
-			// the phonemes and omit only that highlight, never invent source offsets.
+			// Unmappable word: keep pronunciation, drop only its highlight.
 			current = sourceWord(event)
 			clauseEnded = false
 		} else if (event.type === "phoneme" && event.phoneme) {
@@ -171,7 +171,6 @@ export function alignWords(tokens: SpeechTokens, durations: ArrayLike<number>, s
 	return { timings, samples: frames * hopLength }
 }
 
-/** Grapheme models use original character spans, with acoustic durations as usual. */
 export function tokenizeText(
 	text: string,
 	idMap: Readonly<Record<string, ReadonlyArray<number>>>,

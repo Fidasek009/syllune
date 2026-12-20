@@ -58,7 +58,7 @@ test("alignment uses actual acoustic frames and rejects malformed outputs", () =
 })
 
 test("Piper compatibility skips missing IPA symbols without padding or losing word alignment", () => {
-	// These five symbols caused all 18 failures; legacy maps predate their IDs.
+	// Older voice maps lack these symbol IDs.
 	for (const missing of ["\u0329", "\u0303", "#", "ʰ", "\u032a", "\u0329\u0303#ʰ\u032a"]) {
 		const tokens = tokenizeEvents(
 			"a b.",

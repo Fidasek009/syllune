@@ -1,7 +1,6 @@
 import { assertLicenseMaterials } from "./check-licenses"
 import { buildVersion, parseVersion } from "./release-version"
 
-// Chrome uses WXT; Firefox uses Mozilla's client for first listings and updates.
 export function chromeSubmissionArgs(version: string, dryRun: boolean) {
 	parseVersion(version, !dryRun)
 	return [

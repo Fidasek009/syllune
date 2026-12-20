@@ -32,6 +32,7 @@ class FakeAudio implements PlaybackAudio {
 	volume = 1
 	disposed = false
 	plays = 0
+	playGate: Promise<void> | undefined
 	private listeners: Record<PlaybackAudioEvent, Set<() => void>> = {
 		ended: new Set(),
 		error: new Set(),
@@ -48,6 +49,7 @@ class FakeAudio implements PlaybackAudio {
 	}
 	async play() {
 		this.plays++
+		if (this.playGate) await this.playGate
 		this.paused = false
 		this.emit("playing")
 	}
@@ -67,6 +69,7 @@ function fixture(
 		load?: (voice: string) => Promise<void>
 		synthesize?: (text: string) => Promise<SpeechClip>
 		extend?: (offset: number) => Promise<PlaybackText>
+		playGate?: Promise<void>
 	} = {},
 ) {
 	const speeds: Array<number> = [],
@@ -95,6 +98,7 @@ function fixture(
 		engine,
 		() => {
 			const output = new FakeAudio()
+			output.playGate = options.playGate
 			audios.push(output)
 			return output
 		},
@@ -457,6 +461,78 @@ test("closing while a selection request is pending cannot replace a scope", asyn
 	await settle()
 	expect(f.inputs).not.toContain("Must not play.")
 	expect(f.controller.closed).toBe(true)
+})
+
+test("closing during the ended continuation prevents a restart", async () => {
+	const f = fixture()
+	await f.controller.setScope("First.", "voice", "en", 1)
+	await settle()
+	required(f.audios[0]).end()
+	await settle()
+	expect(f.controller.state.kind).toBe("ended")
+	const continuation = deferred<PlaybackText>()
+	const pending = f.controller.play(
+		async () => ({ text: null }),
+		() => continuation.promise,
+	)
+	f.controller.close()
+	continuation.resolve({ text: "Must not play." })
+	await pending
+	await settle()
+	expect(f.controller.state.kind).toBe("closed")
+	expect(f.inputs).toEqual(["First."])
+})
+
+test("a selection rejection after close does not fail a closed reader", async () => {
+	const f = fixture()
+	const selection = deferred<PlaybackText>()
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	f.controller.pause()
+	const pending = f.controller.play(() => selection.promise)
+	f.controller.close()
+	selection.reject(new Error("Selection failed."))
+	await pending
+	await settle()
+	expect(f.controller.state.kind).toBe("closed")
+	expect(f.disposals()).toBe(1)
+})
+
+test("an extension rejection after close does not fail a closed reader", async () => {
+	const extension = deferred<PlaybackText>()
+	const f = fixture({ extend: () => extension.promise })
+	await f.controller.setScope("First.", "voice", "en", 1, 0, true)
+	await settle()
+	f.controller.close()
+	extension.reject(new Error("Extension failed."))
+	await settle()
+	expect(f.controller.state.kind).toBe("closed")
+	expect(f.disposals()).toBe(1)
+})
+
+test("closing during a pending resume keeps the reader closed", async () => {
+	const gate = deferred<void>()
+	const f = fixture({ playGate: gate.promise })
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	f.controller.close()
+	const afterClose = f.states.length
+	gate.resolve()
+	await settle()
+	expect(f.controller.state.kind).toBe("closed")
+	expect(f.states.slice(afterClose).every((state) => state.kind === "closed")).toBe(true)
+})
+
+test("a resume rejection after close does not fail a closed reader", async () => {
+	const gate = deferred<void>()
+	const f = fixture({ playGate: gate.promise })
+	await f.controller.setScope(scope, "voice", "en", 1)
+	await settle()
+	f.controller.close()
+	gate.reject(new Error("Playback failed."))
+	await settle()
+	expect(f.controller.state.kind).toBe("closed")
+	expect(f.disposals()).toBe(1)
 })
 
 test("shared-model cancellation pauses without a failure or disposing the client", async () => {

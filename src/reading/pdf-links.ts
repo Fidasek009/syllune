@@ -1,6 +1,5 @@
 export type PdfRect = readonly [number, number, number, number]
 
-/** A PDF.js link annotation reduced to the fields the reader acts on. */
 export type PdfLinkAnnotation = {
 	rect: PdfRect
 	quadPoints?: unknown
@@ -22,7 +21,6 @@ export function isPdfLinkAnnotation(value: unknown): value is PdfLinkAnnotation 
 	return typeof value.dest === "string" || (Array.isArray(value.dest) && value.dest.length > 0)
 }
 
-/** Accept only absolute external addresses the browser can open safely. */
 export function externalLinkTarget(value: string): URL | undefined {
 	try {
 		const url = new URL(value)
@@ -57,7 +55,7 @@ function quadRects(value: unknown): Array<PdfRect> | undefined {
 	return rects
 }
 
-/** One hotspot per quadrilateral so wrapped links do not cover the gaps between lines. */
+// One hotspot per quad, so wrapped links don't cover inter-line gaps.
 export function linkRects(link: PdfLinkAnnotation): ReadonlyArray<PdfRect> {
 	return quadRects(link.quadPoints) ?? [link.rect]
 }
@@ -67,7 +65,6 @@ function destinationMode(dest: ReadonlyArray<unknown>): unknown {
 	return typeof mode === "object" && mode != null && "name" in mode ? mode.name : undefined
 }
 
-/** PDF user-space y of the view top, or undefined when the destination page starts at the top. */
 export function destinationTop(dest: ReadonlyArray<unknown>): number | undefined {
 	switch (destinationMode(dest)) {
 		case "XYZ":
@@ -75,7 +72,7 @@ export function destinationTop(dest: ReadonlyArray<unknown>): number | undefined
 		case "FitH":
 		case "FitBH":
 			return finite(dest[2])
-		// FitR carries [left, bottom, right, top]; anchor the visible rectangle's top edge.
+		// FitR stores left, bottom, right, and top in that order, so dest[5] holds the top edge.
 		case "FitR":
 			return finite(dest[5])
 		default:

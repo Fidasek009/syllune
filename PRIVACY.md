@@ -1,25 +1,29 @@
 # Syllune privacy policy
 
-Effective: 2026-11-13.
+This policy takes effect on 2026-11-13.
 
-Syllune reads articles, explicitly selected text, and PDFs using speech synthesis running inside the browser extension on your computer. Reading text and synthesized audio are not sent to a remote speech service. The extension has no accounts, advertising, analytics or telemetry.
+Syllune synthesizes speech inside the extension on your computer. Syllune does this work for articles, for text that you select explicitly and for PDFs. Syllune sends no reading text to a remote speech service. Syllune sends no synthesized audio to a remote speech service. Syllune has no accounts, no advertising, no analytics and no telemetry.
 
 ## Data on your computer
 
-Selected/article/PDF text is processed to determine reading order, prepare speech and highlight the text being spoken. Reading content is not included in diagnostic logs. Downloaded voice models, pronunciation data, voice settings, playback preferences and limited technical performance/error information are stored locally. Local diagnostics do not contain the reading text. Downloaded voices can be deleted from the voice-management page; uninstalling the extension removes its extension storage according to your browser's behavior. Temporary browser audio buffers and ordinary HTTP caches are managed by the browser.
+Syllune processes selected text, article text and PDF text to determine the reading order, to prepare speech and to highlight the text that Syllune speaks. Syllune excludes reading content from diagnostic logs. Syllune excludes reading content from local diagnostics.
+
+Syllune stores the following items locally: downloaded voice models, pronunciation data, voice settings, playback preferences, and limited technical performance and error information. You delete downloaded voices from the voice-management page; if you uninstall the extension, the browser removes extension storage, subject to your browser's behavior. The browser manages temporary audio buffers. The browser manages ordinary HTTP caches.
 
 ## Network requests
 
-A voice is downloaded only after you explicitly press its download icon. Model files and configuration are fetched from pinned Hugging Face resources. Our own prerecorded voice sample is requested from the Syllune repository on GitHub only after you press the voice's play icon. Samples use original preview texts and contain no user reading content. These requests disclose ordinary connection information, including your IP address, to the hosting providers; they do not contain your selected/page text or synthesized audio. Those providers apply their own privacy policies. License/source links open the referenced external sites when you choose them.
+A download starts only when you press the download icon for a voice explicitly. The model files and the configuration for a voice come from pinned Hugging Face resources. Syllune requests a prerecorded sample from the Syllune GitHub repository only when you press the play icon for a voice. Samples use the original preview texts. Samples contain no user reading content.
 
-Reading an online PDF may fetch that PDF from its original website. The extension may request access to that site to complete the fetch. This is access to the source document, not remote synthesis. Local file access depends on browser permissions. Browser/store update checks are controlled by the browser and extension store.
+These requests disclose ordinary connection information to hosting providers. That connection information includes your IP address; the requests contain no text that you select and no text from a page. The requests contain no synthesized audio. Each provider applies its own privacy policy to those requests. If you choose a license link or a source link, the browser opens the external site that the link references.
+
+Reading an online PDF may cause the extension to fetch that PDF from its original website. The extension may request access to that site to complete the fetch. That access reaches the source document. That access does not mean that a remote service synthesizes the speech. Local file access depends on the permissions you grant in your browser. The browser and the extension store control their update checks.
 
 ## Permissions
 
-The extension uses the active tab and scripting to read a page after you invoke it, context menus for selection/article reading, and local storage for preferences and explicitly downloaded models. Large voice models use unlimited storage. Chrome uses an offscreen document to keep playback independent of the popup. Optional site/file access supports PDFs where browser restrictions require it. The extension does not request general browsing-history access or read unrelated tabs to collect content.
+After you invoke the extension, the extension uses the active tab and scripting to read a page. The extension uses context menus for reading a selection and for reading an article. The extension uses local storage for preferences and for the models that you download explicitly. Large voice models use unlimited storage. Chrome uses an offscreen document so that playback stays independent of the popup. Optional site access and optional file access support PDFs where browser restrictions require that access. The extension requests no general browsing-history access. The extension reads no unrelated tabs to collect content.
 
 ## Contact and changes
 
-Syllune uses the requested document content and its URL only to provide the reading feature. It does not sell this data, transfer it for unrelated purposes, use it for advertising or creditworthiness decisions, or give the developer access to users' reading content. This use follows the Chrome Web Store User Data Policy, including its Limited Use requirements. The explicit download and sample requests described above still disclose ordinary connection information to their hosting providers.
+Syllune uses requested document content and the URL of that content only to provide the reading feature. Syllune does not sell this data. Syllune does not transfer this data for unrelated purposes. Syllune does not use this data for advertising. Syllune does not use this data for creditworthiness decisions. Syllune does not give the developer access to your reading content. This use follows the Chrome Web Store User Data Policy, including Limited Use.
 
-Questions and privacy reports can be filed at https://github.com/Fidasek009/syllune/issues. Avoid including private page text or documents in a public issue. Policy changes are versioned in this repository. No claim of complete offline capability is made before a model has been explicitly downloaded and any source document made available locally.
+You file questions and privacy reports at https://github.com/Fidasek009/syllune/issues. You keep private page text and private documents out of public issues. Syllune versions policy changes in this repository. Syllune claims no complete offline capability before you download a model explicitly and before any source document is available locally.

@@ -16,7 +16,10 @@ export type VoiceConfig = {
 }
 export function validateConfig(value: unknown): asserts value is VoiceConfig {
 	if (value == null || typeof value !== "object") throw new Error("Invalid voice configuration")
+	// The throws below prove each field. Partial lets this code read fields before those throws run.
 	const config = value as Partial<VoiceConfig>
+	const phonemeIdMap = config.phoneme_id_map
+	if (!phonemeIdMap || typeof phonemeIdMap !== "object") throw new Error("Invalid voice configuration")
 	if (
 		!config.audio ||
 		!Number.isInteger(config.audio.sample_rate) ||
@@ -28,10 +31,8 @@ export function validateConfig(value: unknown): asserts value is VoiceConfig {
 		![config.inference.noise_scale, config.inference.length_scale, config.inference.noise_w].every(
 			(scale) => Number.isFinite(scale) && scale >= 0 && scale <= MAX_INFERENCE_VALUE,
 		) ||
-		!config.phoneme_id_map ||
-		typeof config.phoneme_id_map !== "object" ||
-		!["_", "^", "$", " "].every((key) => Array.isArray(config.phoneme_id_map?.[key])) ||
-		Object.values(config.phoneme_id_map).some(
+		!["_", "^", "$", " "].every((key) => Array.isArray(phonemeIdMap[key])) ||
+		Object.values(phonemeIdMap).some(
 			(ids) =>
 				!Array.isArray(ids) ||
 				!ids.length ||

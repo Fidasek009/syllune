@@ -26,8 +26,7 @@ export async function firefoxMetadata(version: string, root = process.cwd()) {
 		requires_payment: false,
 		version: {
 			compatibility: ["firefox"],
-			// AMO's predefined choices lack GPL-3.0-or-later. Preserve the actual
-			// combined-distribution terms without relabeling original MIT files.
+			// AMO has no GPL-3.0-or-later option; state actual combined terms.
 			custom_license: {
 				name: { "en-US": "MIT source; GPL-3.0-or-later combined distribution" },
 				text: {

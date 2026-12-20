@@ -18,13 +18,11 @@ export type ReadingPart = {
 	document: ReadingDocument
 	next: ReadingPoint | undefined
 }
-/** A live DOM position in the reading source. */
 export type ReadingPoint = {
 	container: Node
 	offset: number
 }
 
-/** Join page documents in reading order while retaining each page's live DOM binding. */
 export function concatDocuments(parts: ReadonlyArray<ReadingDocument>): ReadingDocument {
 	let text = ""
 	const runs: Array<TextRun> = []
@@ -38,7 +36,7 @@ export function concatDocuments(parts: ReadonlyArray<ReadingDocument>): ReadingD
 	return { text, runs }
 }
 
-/** Runs are ordered by source offset, including when normalization splits a run. */
+// Runs stay sorted by their from offset, including splits. overlappingRuns relies on this order for its binary search.
 export function overlappingRuns(source: ReadingDocument, start: number, end: number): Array<TextRun> {
 	let low = 0
 	let high = source.runs.length
@@ -61,7 +59,6 @@ export function overlappingRuns(source: ReadingDocument, start: number, end: num
 export const emptyDocumentMessage = "No readable text was found on this page."
 const pageTooLong = "This page is too long to read in one session. Select a smaller section."
 
-/** Collect text and live DOM offsets from a subtree, optionally within a range. */
 function capture(
 	root: Node,
 	range: Range | null,
@@ -136,7 +133,6 @@ export function captureDocument(mode: "selection" | "article"): ReadingDocument 
 	return captured.document
 }
 
-/** The end of the current selection, before the page removes it. */
 export function selectionPoint(): ReadingPoint | undefined {
 	const selection = window.getSelection()
 	if (!selection?.rangeCount) return undefined
@@ -144,7 +140,6 @@ export function selectionPoint(): ReadingPoint | undefined {
 	return { container: range.endContainer, offset: range.endOffset }
 }
 
-/** The article text after a previous selection; undefined when nothing readable remains. */
 export function captureContinuation(
 	point: ReadingPoint,
 	seed: ReadingDocument = { text: "", runs: [] },
@@ -160,7 +155,6 @@ export function captureContinuation(
 	} catch {
 		return undefined
 	}
-	// Continuation reads like article mode, so page chrome stays excluded.
 	return capture(root, range, true, seed)
 }
 

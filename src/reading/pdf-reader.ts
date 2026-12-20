@@ -1,4 +1,3 @@
-/** Match our reader document, optionally restricted to the original source document and tab. */
 export function isPdfReaderUrl(
 	value: string | undefined,
 	extensionRoot: string,

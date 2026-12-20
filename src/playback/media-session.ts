@@ -1,15 +1,14 @@
 import { productName } from "@/extension/brand.ts"
 
-/** Use the browser's media-key routing, including when the source tab is inactive. */
 export function bindMediaSession(
 	session: MediaSession | undefined,
 	actions: Pick<Record<MediaSessionAction, () => void>, "play" | "pause" | "previoustrack" | "nexttrack" | "stop">,
 ) {
+	// Some runtimes have a media session but no MediaMetadata.
 	if (session && typeof MediaMetadata !== "undefined") session.metadata = new MediaMetadata({ title: productName })
 	const registered: Array<MediaSessionAction> = []
 	const supported = ["play", "pause", "previoustrack", "nexttrack", "stop"] as const
 	for (const action of supported) {
-		if (actions[action] == null) continue
 		try {
 			session?.setActionHandler(action, actions[action])
 			registered.push(action)

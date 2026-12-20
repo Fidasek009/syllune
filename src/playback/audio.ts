@@ -2,7 +2,6 @@ import type { SpeechClip } from "@/speech/protocol.ts"
 
 import { speechWav } from "./wav.ts"
 
-/** The audio boundary is replaceable without a DOM or a speech worker in controller tests. */
 export type PlaybackAudioEvent = "ended" | "error" | "playing"
 
 export type PlaybackAudio = {

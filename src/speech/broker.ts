@@ -35,8 +35,7 @@ const isPage = (sender: Browser.runtime.MessageSender | undefined, path: string)
 	isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), [path])
 
 export function installSpeechBroker() {
-	// IndexedDB model storage can be partitioned in an embedded frame. Unlike
-	// IndexedDB, browser.storage.local remains extension-scoped there.
+	// storage.local is not partitioned in embedded frames, unlike IndexedDB.
 	const firefoxService =
 		import.meta.env.BROWSER === "firefox" ? new SpeechService(new SpeechEngine(), "structured") : undefined
 	const lifetime = new SpeechHostLifetime()
@@ -64,11 +63,10 @@ export function installSpeechBroker() {
 		const change: unknown = changes[localKeys.voiceChange]?.newValue
 		if (area !== "local" || !isVoiceChange(change) || !change.deleted) return
 		void navigator.locks.request(voiceLock(change.id), async () => {
-			// A later download may have committed before this event was handled.
+			// A download may have committed since this event fired.
 			if ((await installedVoices()).includes(change.id)) return
 			firefoxService?.voiceDeleted(change.id)
-			// The offscreen document may outlive this service worker and have no
-			// port yet. Runtime messaging can reach it without creating it.
+			// Messaging reaches the offscreen doc even with no port, without creating it.
 			if (!firefoxService) await sendSpeechHost({ type: "speech-voice-deleted", id: change.id }).catch(() => {})
 		})
 	})
@@ -82,8 +80,7 @@ export function installSpeechBroker() {
 				resolve()
 			}
 		})
-		// Chrome service workers cannot create DOM workers. The client list
-		// supports all declared Chrome versions, unlike offscreen.hasDocument().
+		// clients.matchAll works where offscreen.hasDocument() doesn't.
 		try {
 			const scope: unknown = globalThis
 			if (!hasSpeechClients(scope)) throw new Error("Speech host client list is unavailable")
@@ -107,7 +104,7 @@ export function installSpeechBroker() {
 	const ready = () =>
 		navigator.locks.request(SPEECH_HOST_LOCK, async () => {
 			await connectHost()
-			// Reserve before replying: the player opens its port asynchronously.
+			// Reserve first because the player opens its port asynchronously.
 			const lease = await sendSpeechHost({ type: "reserve-speech-host" })
 			if (!lease.ok) throw new Error("The speech host is closing")
 		})
@@ -132,7 +129,7 @@ export function installSpeechBroker() {
 					host = undefined
 					return { ok: true }
 				} catch (error) {
-					// Keep preparations usable if the browser rejects document closure.
+					// A failed close must not strand the claim.
 					await sendSpeechHost({ type: "release-speech-host-close" }).catch(() => {})
 					throw error
 				}

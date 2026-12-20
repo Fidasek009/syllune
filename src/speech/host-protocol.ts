@@ -31,7 +31,6 @@ type SpeechHostHandlers = {
 		| Promise<SpeechHostResponse<Extract<SpeechHostCommand, { type: Tag }>>>
 }
 
-/** A typed registry prevents sender/receiver tag drift and validates before dispatch. */
 export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 	return (command: unknown): Promise<unknown> | undefined => {
 		if (command == null || typeof command !== "object") return undefined
@@ -77,7 +76,6 @@ export function isSpeechHostReply(response: unknown): response is SpeechHostRepl
 	return response != null && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
 }
 
-/** Outgoing commands and their replies share the same contract in all hosts. */
 function isSpeechHostResponse<C extends SpeechHostCommand>(
 	command: C,
 	response: unknown,

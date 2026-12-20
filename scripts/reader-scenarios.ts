@@ -17,8 +17,7 @@ export type SelectionScope = {
 	session: string
 }
 
-// These browser functions are self-contained so their assertions are typechecked
-// here and serialized unchanged for either driver.
+// Keep the functions below self-contained. TypeScript checks them here. Drivers serialize their text unchanged.
 function playerState() {
 	const play = document.querySelector<HTMLButtonElement>("#play")
 	const next = document.querySelector<HTMLButtonElement>("#next")
@@ -77,7 +76,6 @@ async function assertScope(driver: RecoveryDriver, scope: SelectionScope) {
 	assert((await readState(driver)).session === scope.session, "Selection recovery replaced the existing reader")
 }
 
-/** A new selection replaces the failed scope when trusted Play is activated. */
 export async function recoverSelectionAfterFailure(
 	driver: RecoveryDriver,
 	selector: string,
@@ -93,7 +91,6 @@ export async function recoverSelectionAfterFailure(
 	return scope
 }
 
-/** Completion and replay must remain inside the explicitly selected scope. */
 export async function verifySelectionReplay(driver: RecoveryDriver, scope: SelectionScope) {
 	const ended = await waitFor(
 		() => readState(driver),
@@ -108,7 +105,6 @@ export async function verifySelectionReplay(driver: RecoveryDriver, scope: Selec
 	await assertScope(driver, scope)
 }
 
-/** The installed context-menu handler must also recover the same failed reader. */
 export async function recoverSelectionFromMenu(driver: RecoveryDriver, selector: string) {
 	const session = (await readState(driver)).session
 	await failAndCheckRetry(driver)

@@ -20,8 +20,7 @@ const MAX_WASM_THREADS = 4
 const threads = self.crossOriginIsolated ? Math.max(1, Math.min(MAX_WASM_THREADS, cores)) : 1
 ort.env.wasm.numThreads = threads
 ort.env.wasm.proxy = false
-// Without cross-origin isolation there is one WebAssembly thread to spend, so
-// the vocoder runs in separate workers on overlapping latent windows instead.
+// Without cross-origin isolation only one WASM thread runs, so the vocoder runs in parallel workers.
 const parallelDecode = SPEECH_BACKEND === "wasm" && threads < 2 && cores >= 2
 const decoderCount = parallelDecode ? Math.min(4, Math.max(2, cores - 1)) : 0
 const hop = 256
@@ -38,8 +37,7 @@ let decoders: Array<Decoder> | undefined
 let latentName: string | undefined
 let phonemizer: Awaited<ReturnType<typeof createEspeak>> | undefined
 let voiceId: string | undefined
-// GPU inference can fail after a successful load. Retain its source buffer so
-// the CPU retry transfers ownership rather than rereading the full model.
+// Keep the source bytes so a CPU retry after GPU failure can transfer them without reading the model again.
 let fallbackModel: ArrayBuffer | undefined
 let config: VoiceConfig | undefined
 let busy = false
@@ -52,7 +50,7 @@ function createDecoders(model: ArrayBuffer, count: number): Array<Decoder> {
 		const ready = new Promise<void>((resolve, reject) => {
 			settle = { resolve, reject }
 		})
-		// A rejection here is observed by the first decode that awaits it.
+		// Handle the rejection now to avoid an unhandled rejection. The first decode awaits ready and observes it there.
 		ready.catch(() => {})
 		const pending = new Map<number, { resolve: (response: DecoderResponse) => void; reject: (error: Error) => void }>()
 		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
@@ -81,28 +79,25 @@ function createDecoders(model: ArrayBuffer, count: number): Array<Decoder> {
 				pending.set(id, { resolve, reject })
 				worker.postMessage({ ...message, id } satisfies DecoderRequest, transfer)
 			})
-		// Load without blocking the speech load: the first window starts as soon
-		// as its own worker answers, while the others keep initializing.
+		// Start the load now. decodeWindows awaits ready and the send result later, so handle a rejection here until then.
 		send({ id: 0, type: "load", model }).catch(() => {})
 		return { ready, send, terminate: () => worker.terminate() }
 	})
 }
 
 function stopDecoders() {
-	for (const decoder of decoders ?? []) decoder.terminate()
+	if (decoders) for (const decoder of decoders) decoder.terminate()
 	decoders = undefined
 	latentName = undefined
 }
 
-/** Decode latent windows in parallel and trim each window to the samples it owns. */
 async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuffer>> {
 	const workers = decoders
 	const [batch, channels, frames] = latent.dims
 	if (!workers || batch !== 1 || !channels || !frames) throw new Error("Voice latent is invalid")
 	const data = latent.data
 	if (!(data instanceof Float32Array)) throw new Error("Voice latent is invalid")
-	// Each window carries decoder context on both sides; very short clips gain
-	// nothing from splitting.
+	// Each window includes context frames from both sides. Splitting a short clip gains nothing, so use one window.
 	const count = Math.min(workers.length, Math.max(1, Math.ceil(frames / SPLIT_WINDOW_FRAMES)))
 	const size = Math.ceil(frames / count)
 	const parts = await Promise.all(
@@ -205,9 +200,8 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 							graphOptimizationLevel: "disabled",
 							extra: { session: { disable_prepacking: "1" } },
 						})
-						// Spawn the vocoder workers after the encoder is ready so their
-						// initialization cannot delay the load response. Small vocoders
-						// decode quickly enough that a wider pool only adds startup work.
+						// Create the vocoders after the encoder so vocoder setup does not delay the load.
+						// Small vocoders use at most two workers.
 						workers = createDecoders(
 							split.decoder.buffer,
 							split.decoder.byteLength >= 24_000_000 ? decoderCount : Math.min(2, decoderCount),
@@ -218,7 +212,8 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 						// Release the full model before the vocoder copies take memory.
 						bytes = new ArrayBuffer(0)
 					} catch {
-						for (const decoder of workers ?? []) decoder.terminate()
+						// Fall back to the single-session load below. A parallel setup failure must not fail the load.
+						if (workers) for (const decoder of workers) decoder.terminate()
 						await session?.release()
 						session = undefined
 						decoders = undefined
@@ -236,8 +231,7 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 				if (decoders) timings.decoders = decoders.length
 			})()
 			await Promise.all([pronunciation, modelSession])
-			// Runtime initialization lowers this value when WebAssembly threads are
-			// unavailable, so report the effective count rather than the request.
+			// ORT may run fewer threads than requested. Report the number ORT uses.
 			timings.threads = ort.env.wasm.numThreads ?? 1
 			voiceId = data.voice
 			timings.workerLoadMs = performance.now() - started
@@ -266,7 +260,7 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 					[3],
 				),
 			}
-			// Multi-speaker models read with their first speaker; the app exposes one voice per model.
+			// A multi-speaker model takes a speaker id. The app exposes one voice per model, so use speaker 0.
 			if (session.inputNames.includes("sid")) feeds.sid = new ort.Tensor("int64", new BigInt64Array([0n]), [1])
 			const output = await session.run(feeds)
 			const latent = latentName ? output[latentName] : undefined
@@ -295,8 +289,7 @@ async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 			)
 		} else throw new Error("Invalid speech request")
 	} catch (error) {
-		// Return ownership after a failed load so CPU fallback can reuse the
-		// exact bytes without an unconditional 60+ MB copy on successful loads.
+		// Return the model bytes so the CPU fallback reuses the same bytes.
 		let model =
 			data.type === "load" && "model" in data && data.model instanceof ArrayBuffer && data.model.byteLength
 				? data.model

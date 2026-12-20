@@ -38,8 +38,9 @@ test("structured transport preserves PCM samples without base64 encoding", async
 	try {
 		await service.request("reader", { id: 1, type: "load", voice: "en_US-ljspeech-medium" })
 		const result = await service.request("reader", { id: 2, type: "synthesize", text: "hello", speed: 1 })
-		expect(result.clip?.pcm).toBeInstanceOf(Float32Array)
-		expect([...((result.clip?.pcm ?? []) as Float32Array)]).toEqual([...pcm])
+		if (!result.clip) throw new Error("Expected a speech clip in the response")
+		expect(result.clip.pcm).toBeInstanceOf(Float32Array)
+		expect([...(result.clip.pcm as Float32Array)]).toEqual([...pcm])
 	} finally {
 		service.dispose()
 	}

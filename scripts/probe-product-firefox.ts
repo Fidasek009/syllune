@@ -18,7 +18,8 @@ import {
 	verifySelectionReplay,
 } from "./reader-scenarios.ts"
 
-/** Self-contained: the player iframe runs this through WebDriver. */
+// pageScript serializes this function and runs it in the extension page.
+// The DOM types do not declare the browser global, so the cast reads it.
 async function firefoxReaderContract() {
 	const api = (globalThis as unknown as { browser: typeof browser }).browser
 	const session = location.hash.slice(1)
@@ -30,7 +31,6 @@ async function firefoxReaderContract() {
 
 type SavedVoiceWindow = Window & { __probeSavedVoice?: StoredVoice }
 
-/** Keeps the installed fixture in page memory so the deletion test can restore it. */
 async function saveInstalledVoice() {
 	const { readStoredVoice } = await import("./voice-fixtures.js")
 	const page = window as SavedVoiceWindow
@@ -39,6 +39,7 @@ async function saveInstalledVoice() {
 	page.__probeSavedVoice = voice
 }
 
+// pageScript serializes this function, so the cast that reads the browser global stays inside it.
 async function restoreInstalledVoice() {
 	const { writeStoredVoice } = await import("./voice-fixtures.js")
 	const page = window as SavedVoiceWindow
@@ -65,7 +66,7 @@ if (
 )
 	throw new Error("Provision the pinned original MUNI thesis before using PDF_CACHED=1")
 const manifest = await Bun.file(`${out}/manifest.json`).json()
-// Test-only grant for scripted entry; native Firefox action activation is a separate gate.
+// Test-only grant; native activation is a separate gate.
 manifest.host_permissions = ["http://127.0.0.1/*", "https://is.muni.cz/*"]
 await Bun.write(`${out}/manifest.json`, JSON.stringify(manifest))
 const server = Bun.serve({
@@ -101,6 +102,7 @@ const consume = async (stream: ReadableStream<Uint8Array>) => {
 	for await (const chunk of stream) log += decoder.decode(chunk, { stream: true })
 }
 const readers = [consume(driver.stdout), consume(driver.stderr)]
+// WebDriver returns JSON with no static shape. Callers pass T when they read fields, and the default stays any.
 async function command<T = any>(path: string, body?: unknown, method = "POST"): Promise<T> {
 	const response = await fetch(`${endpoint}${path}`, {
 		method,
@@ -137,7 +139,7 @@ try {
 					binary: Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox",
 					args: ["-headless"],
 					prefs: {
-						// Enables Firefox's test-only OS-key injection API, not media eligibility.
+						// This preference enables OS key injection for the test only. It does not set media eligibility.
 						"media.mediacontrol.testingevents.enabled": true,
 						"extensions.webextensions.uuids": JSON.stringify({ [manifest.browser_specific_settings.gecko.id]: uuid }),
 					},
@@ -300,8 +302,7 @@ try {
 		status.includes("Press Play") ||
 		(await script("document.querySelector('#play').getAttribute('aria-label')")) === "Play"
 	) {
-		// Gecko's pointer coordinates are wrong for this transformed shadow iframe.
-		// Focus + trusted keyboard input also verifies keyboard activation.
+		// Gecko reports wrong pointer coordinates for this transformed shadow iframe, so the probe uses the keyboard.
 		await script("document.querySelector('#play').focus()")
 		await run("/actions", {
 			actions: [
@@ -365,8 +366,7 @@ try {
 	)
 	const cold = (await script("browser.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
 	console.log("Firefox cold first-buffer timings:", JSON.stringify(cold))
-	// Drive Firefox's media-control service, which routes OS keys to the active
-	// controller. Calling our JS handlers directly cannot test that activation.
+	// MediaControlService routes the OS keys, so the probe sends keys through that service instead of calling JS directly.
 	console.log(
 		"Firefox media elements:",
 		await script(
@@ -628,6 +628,7 @@ try {
 		console.log("Firefox local PDF opened from a user-selected File without file URL permissions.")
 	}
 } finally {
+	// The session may already be gone. Cleanup must still run, so a failed delete stays silent here.
 	if (session) await command(`/session/${session}`, undefined, "DELETE").catch(() => {})
 	driver.kill()
 	await driver.exited

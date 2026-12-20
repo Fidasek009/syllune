@@ -56,6 +56,7 @@ try {
 	closeView = () => view.close()
 	let sequence = 0
 	const scriptErrors: Array<unknown> = []
+	// Bun gives no types for these raw CDP payloads.
 	const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
 	view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
 		const m = JSON.parse(event.data.message)
@@ -132,20 +133,25 @@ try {
 	await view.cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...r, button: "right", clickCount: 1 })
 	await view.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...r, button: "right", clickCount: 1 })
 	await waitFor(async () => (await visibleWindows()).some((id) => !beforeMenu.has(id)), Boolean, 5)
-	// OS keys select the actual Chromium-owned context menu, never our handler.
+	// OS keys hit Chromium's menu, not our handler.
 	await $`${xdo} key --clearmodifiers End Up Return`.quiet()
 	console.log("Activated native Chrome menu with OS keyboard")
 	await waitFor(() => view.evaluate('!!document.querySelector("[data-read-aloud]")'), Boolean, 20)
 	const target = await waitFor(
 		async () => {
-			const x = await view.cdp<any>("Target.getTargets")
-			return x.targetInfos.find((t: any) => t.type === "iframe" && t.url.includes("/player.html"))
+			const x = await view.cdp<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>(
+				"Target.getTargets",
+			)
+			return x.targetInfos.find((t) => t.type === "iframe" && t.url.includes("/player.html"))
 		},
 		Boolean,
 		20,
 	)
 	assert(target && typeof target === "object" && "targetId" in target, "Player target is missing")
-	const { sessionId } = await view.cdp<any>("Target.attachToTarget", { targetId: target.targetId, flatten: false })
+	const { sessionId } = await view.cdp<{ sessionId: string }>("Target.attachToTarget", {
+		targetId: target.targetId,
+		flatten: false,
+	})
 	await call(sessionId, "Runtime.enable")
 	const state = await waitFor(
 		() => remote(sessionId, pageScript(nativeEntryState)),

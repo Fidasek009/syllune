@@ -18,7 +18,6 @@ export const voiceStore = {
 
 export const voiceLock = (id: string) => `voice:${id}`
 
-/** The voices store holds StoredVoice values under string id keys (keyPath "id"). */
 type VoiceStoreAccess = {
 	get(key: string): IDBRequest<StoredVoice | undefined>
 	getAllKeys(): IDBRequest<Array<IDBValidKey>>

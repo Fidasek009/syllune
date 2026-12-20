@@ -21,13 +21,12 @@ export async function readVoice(id: string): Promise<{ model: VoiceModel; config
 	if (stored?.sourceHash !== voice.sha256) throw new SpeechError("voice", "Stored voice is missing or outdated")
 	try {
 		validateConfig(stored.config)
-		const config = stored.config
 		const { model } = stored
 		let modelSize = 0
 		if (model instanceof Blob) modelSize = model.size
 		else if (model instanceof ArrayBuffer) modelSize = model.byteLength
 		if (modelSize === 0) throw new Error("Empty or invalid voice model")
-		return { model, config }
+		return { model, config: stored.config }
 	} catch {
 		throw new SpeechError("voice", "Stored voice data is invalid")
 	}
@@ -43,8 +42,7 @@ export function onVoicesChanged(callback: (id: string, deleted: boolean) => void
 }
 
 export async function deleteVoice(id: string, committed: () => Promise<void>): Promise<void> {
-	// A deletion request cancels concurrent downloads, but is not a committed
-	// change and must not invalidate a model still used by a reader.
+	// Cancel in-flight downloads now. In-use models stay valid until committed() runs below.
 	cancelVoiceDownloads(id)
 	await navigator.locks.request(voiceLock(id), async () => {
 		await voiceOperation("readwrite", (store) => store.delete(id))
@@ -52,7 +50,7 @@ export async function deleteVoice(id: string, committed: () => Promise<void>): P
 	})
 }
 
-/** Only a deliberate Download action may call this function. Nothing invokes it on startup. */
+/** Call only when the user explicitly downloads, never at startup. */
 export async function downloadVoice(
 	id: string,
 	signal: AbortSignal,
@@ -64,9 +62,7 @@ export async function downloadVoice(
 	const cancellation = voiceDownloadCancellation(id, signal)
 	const abort = cancellation.signal
 	try {
-		// Request persistent origin storage only as part of a deliberate download.
-		// Some browsers may decline or not expose this API; quota failures still
-		// surface through the download action.
+		// Browsers may decline persistence; quota failures still surface below.
 		if (typeof navigator.storage?.persist === "function") await navigator.storage.persist().catch(() => false)
 		abort.throwIfAborted()
 		await navigator.locks.request(voiceLock(id), { signal: abort }, async () => {

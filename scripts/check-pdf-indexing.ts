@@ -8,7 +8,7 @@ type IndexingGate = {
 }
 type IndexingWindow = Window & { __pdfIndexingGate?: IndexingGate }
 
-/** Test copy only: hold later PDF.js text requests while keeping the first page usable. */
+/** Holds PDF.js requests for pages after page 1. Page 1 stays usable. */
 function installIndexingGate() {
 	if (!new URLSearchParams(location.search).has("probeIndexing")) return
 	window.addEventListener("error", (event) => {
@@ -28,6 +28,7 @@ function installIndexingGate() {
 	}
 	;(window as IndexingWindow).__pdfIndexingGate = gate
 	const post = Worker.prototype.postMessage
+	// Forward the original arguments without matching each postMessage overload.
 	Worker.prototype.postMessage = function (message: unknown, ...options: Array<unknown>) {
 		const send = () => post.apply(this, [message, ...options] as Parameters<typeof post>)
 		if (
@@ -55,7 +56,6 @@ export async function observePdfIndexing(directory: string) {
 	await Bun.write(html, (await html.text()).replace("<head>", '<head><script src="probe-pdf-indexing.js"></script>'))
 }
 
-/** Exercises the installed background listener and the actual reader while extraction is held. */
 async function checkIndexingInBrowser(mode: "missing" | "selection") {
 	const gate = (window as IndexingWindow).__pdfIndexingGate
 	if (!gate?.held) throw new Error("The PDF indexing fixture did not hold later pages")
@@ -81,8 +81,7 @@ async function checkIndexingInBrowser(mode: "missing" | "selection") {
 		if (result.ok || !result.error?.includes("Select some PDF text first."))
 			throw new Error("An empty selection during indexing was not rejected")
 	} else {
-		// This must resolve before release: background routing must not block a
-		// subsequent selection behind article preparation's indexing promise.
+		// Routing must resolve before release. Selection must not wait behind indexing.
 		const article = await Promise.race([
 			invoke(false),
 			new Promise<never>((_, reject) => {

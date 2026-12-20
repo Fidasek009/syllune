@@ -40,10 +40,7 @@ groups = [
 	"unknown",
 ]
 
-# Adapted from Talqo's bunfig.toml [lint]: the categories below are the base and
-# [lint.rules] lists deliberate local choices. Framework plugins are omitted
-# (no React/JSX code here) and no-magic-numbers is deleted entirely: the
-# remaining literals are format offsets, field numbers, and layout pixels.
+# This project has no React or JSX code. Omit no-magic-numbers because the remaining literals are offsets, field numbers, or pixel values.
 [lint]
 denyWarnings = true
 reportUnusedDisableDirectives = true
@@ -56,8 +53,7 @@ ignorePatterns = [
 	"lab/local-speech/vendor/**",
 ]
 
-# No React/JSX/Tailwind/router code here, so no framework plugins. no-only-tests is pinned
-# directly because the isolated linker does not hoist transitive dependencies.
+# Pin no-only-tests directly because the isolated linker does not hoist transitive dependencies.
 plugins = [
 	"import",
 	"oxc",
@@ -81,7 +77,7 @@ suspicious = "error"
 "typescript/no-import-type-side-effects" = "error"
 "typescript/no-require-imports" = "error"
 "unicorn/prefer-node-protocol" = "error"
-# Generic Array<T> form is a deliberate local choice, not just the upstream default.
+# Use the generic Array<T> form as a local choice. The upstream default differs.
 "typescript/array-type" = ["error", { default = "generic" }]
 "typescript/ban-ts-comment" = "error"
 "typescript/consistent-type-definitions" = ["error", "type"]
@@ -96,7 +92,7 @@ suspicious = "error"
 "typescript/no-unsafe-assignment" = "error"
 "typescript/no-unsafe-call" = "error"
 "typescript/no-unsafe-declaration-merging" = "error"
-# Preventive: no first-party enums yet; fails closed on new code.
+# This rule prevents unsafe enum comparisons in new code. This project has no first-party enums yet.
 "typescript/no-unsafe-enum-comparison" = "error"
 "typescript/no-unsafe-member-access" = "error"
 "typescript/no-unsafe-return" = "error"
@@ -163,7 +159,7 @@ prefer-object-has-own = "error"
 "quality/no-object-parameters" = "error"
 "quality/no-reduce-accumulator-copy" = "error"
 "quality/no-reflect-apply" = "error"
-# Preventive: no Reflect.get call sites; Reflect.apply is banned below.
+# This project has no Reflect.get call sites. The rules below ban Reflect.apply.
 "quality/no-reflect-get" = "error"
 "unicorn/consistent-empty-array-spread" = "error"
 "unicorn/no-abusive-eslint-disable" = "error"
@@ -186,7 +182,7 @@ prefer-object-has-own = "error"
 "bun:test/prefer-to-be" = "error"
 "bun:test/expect-expect" = ["error", { assertFunctionNames = ["expect"] }]
 no-new-func = "error"
-# Preventive: no document.cookie use; keep it that way.
+# This project does not use document.cookie. Keep this rule enabled so new code stays that way.
 "unicorn/no-document-cookie" = "error"
 no-proto = "error"
 no-script-url = "error"
@@ -205,7 +201,7 @@ no-restricted-imports = [
 	{ patterns = [{ group = ["../**"], message = "Use @ alias imports instead of relative parent imports" }] },
 ]
 
-# element<T> helpers: T is caller-specified; replacing it with Element loses call-site types.
+# Callers specify T for the element<T> helpers. Replacing T with Element would lose the call-site types.
 [[lint.overrides]]
 files = [
 	"scripts/check-pdf-selection.ts",
@@ -215,14 +211,13 @@ files = [
 ]
 rules = { "typescript/no-unnecessary-type-parameters" = "off" }
 
-# Bun matcher types say void but return a Promise at runtime; await is correct in tests.
-# bun test has no DOM, so stub objects assert to DOM types at one boundary each.
-# Test loops clean up fixtures and assert cases sequentially.
+# Bun declares the matcher return type as void but returns a Promise at runtime. Bun test provides no DOM. Test stubs therefore assert to DOM types once.
+# Test loops clean up fixtures and assert test cases in sequence.
 [[lint.overrides]]
 files = ["tests/**/*.ts"]
 rules = { "typescript/await-thenable" = "off", "typescript/no-unsafe-type-assertion" = "off" }
 
-# Fixtures hold literal javascript: URLs that the reader must reject.
+# Fixtures contain literal javascript: URLs. The reader must reject those URLs.
 [[lint.overrides]]
 files = ["tests/pdf-embed.test.ts", "tests/pdf-links.test.ts", "tests/pdf-reader.test.ts"]
 rules = { no-script-url = "off" }
@@ -241,9 +236,8 @@ files = [
 ]
 rules = { "typescript/no-unsafe-type-assertion" = "off" }
 
-# Probes cross untyped browser transports (evaluate()/CDP results are any); helpers stay nested for serialization.
-# Add new browser-driving scripts/check-*.ts and probe-*.ts files here; tooling scripts stay out.
-# Sleeps inside pageScript-serialized probes execute in the page, not on Bun, so prefer-builtin-sleep is off too.
+# Probes cross untyped browser transports. Helpers must stay nested so scripts can serialize them. Page-side sleeps do not call Bun.sleep.
+# Add new browser-driving check-* and probe-* scripts to this list. Do not add other tooling scripts.
 [[lint.overrides]]
 files = [
 	"scripts/capture-store-reading.ts",
@@ -272,13 +266,12 @@ files = [
 ]
 rules = { "quality/no-chained-type-assertions" = "off", "quality/no-object-parameters" = "off", "typescript/no-explicit-any" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-call" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/strict-boolean-expressions" = "off", "typescript/unbound-method" = "off", "unicorn/consistent-function-scoping" = "off", no-underscore-dangle = "off", "bun/prefer-builtin-sleep" = "off" }
 
-# Script and test loops are sequential drivers, bounded pools, or fixture cleanup;
-# parallelizing them changes semantics.
+# Script and test loops run work in sequence to drive scripts or clean up fixtures. Running that work in parallel would change the meaning.
 [[lint.overrides]]
 files = ["scripts/**/*.ts", "tests/**/*.ts"]
 rules = { "no-await-in-loop" = "off" }
 
-# Loops in these files poll, stream, search sequentially, or feed one synthesis worker at a time.
+# Loops in these files poll, stream, or search one item at a time. They also feed one synthesis worker at a time.
 [[lint.overrides]]
 files = [
 	"src/entrypoints/background.ts",
@@ -288,7 +281,7 @@ files = [
 ]
 rules = { "no-await-in-loop" = "off" }
 
-# Extension code runs in the browser, where Bun.sleep does not exist.
+# Extension code runs in a browser. Browsers do not provide Bun.sleep.
 [[lint.overrides]]
 files = ["src/**/*.ts"]
 rules = { "bun/prefer-builtin-sleep" = "off" }
@@ -303,13 +296,12 @@ files = [
 ]
 rules = { "unicorn/require-post-message-target-origin" = "off" }
 
-# TypeScript already catches these in typed files. no-throw-literal is deliberately not
-# off-ed here: Bun aliases it with only-throw-error above, so off-ing it disables both.
+# TypeScript catches these errors in typed files. Do not turn off no-throw-literal. Bun aliases that rule with only-throw-error. Turning off one rule would turn off both.
 [[lint.overrides]]
 files = ["**/*.ts"]
 rules = { constructor-super = "off", getter-return = "off", no-class-assign = "off", no-const-assign = "off", no-dupe-class-members = "off", no-dupe-keys = "off", no-func-assign = "off", no-import-assign = "off", no-new-native-nonconstructor = "off", no-obj-calls = "off", no-redeclare = "off", no-setter-return = "off", no-this-before-super = "off", no-undef = "off", prefer-rest-params = "error", prefer-spread = "error", no-with = "off" }
 
-# Nested ternaries hide state-branch precedence in the playback and PDF readers.
+# Nested ternary expressions hide which state branch the code takes in the playback and PDF readers.
 [[lint.overrides]]
 files = ["**/*.ts"]
 rules = { no-nested-ternary = "error" }

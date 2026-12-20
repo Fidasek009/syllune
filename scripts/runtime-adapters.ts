@@ -1,5 +1,4 @@
-// Narrow, fail-closed adaptations of the pinned upstream distributions.
-// Keep upstream files in node_modules intact; package only local executable URLs.
+// Throw when the source does not match. Patch copies only and never change files in node_modules.
 export function replaceOnce(source: string, before: string, after: string): string {
 	if (source.split(before).length !== 2) throw new Error(`Runtime adapter no longer matches: ${before.slice(0, 90)}`)
 	return source.replace(before, after)
@@ -17,8 +16,9 @@ export function adaptOrtImports(source: string, backend: "wasm" | "webgpu") {
 	)
 }
 
-// Equivalent to Emscripten's Emval method caller without compiling JS strings.
-// Names refer to the pinned 1.31.1 asyncify distribution, not first-party globals.
+// Equivalent to Emscripten's Emval method caller without compiling JS strings,
+// which CSP forbids. Names refer to the pinned 1.31.1 asyncify distribution,
+// not first-party globals.
 export const emvalCaller = `function Pb(a,b,c) {
   var [d,...e]=Xg(a,b>>>0);
   var toWire=d.kd.bind(d), fromWire=e.map(t=>t.jd.bind(t));

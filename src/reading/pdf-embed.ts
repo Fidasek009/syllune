@@ -1,7 +1,4 @@
-/**
- * Publisher viewer pages sometimes wrap the document in an iframe instead of
- * serving the PDF at the top level. Only URLs that name a PDF can be promoted.
- */
+// Publisher viewers wrap PDFs in iframes; only .pdf URLs can be promoted.
 export function isEmbeddedPdfUrl(value: string | undefined): boolean {
 	if (!value) return false
 	try {
