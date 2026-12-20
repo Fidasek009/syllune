@@ -9,7 +9,8 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 	return Object.prototype.toString.call(value) === "[object ArrayBuffer]"
 }
 
-function isFloat32Array(value: unknown): value is Float32Array<ArrayBuffer> {
+// Typed arrays from another realm fail instanceof in Firefox frames.
+export function isFloat32Array(value: unknown): value is Float32Array<ArrayBuffer> {
 	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
 }
 

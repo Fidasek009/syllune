@@ -126,6 +126,7 @@ export class PlaybackController {
 		for (const item of [this.active, this.scheduled]) if (item) item.audio.volume = this.volume
 	}
 	setSpeed(speed: number) {
+		if (this.closed || !Number.isFinite(speed) || speed < 0.5 || speed > 2) return
 		this.speed = speed
 		for (const item of [this.active, this.scheduled]) if (item) item.audio.playbackRate = speed
 	}

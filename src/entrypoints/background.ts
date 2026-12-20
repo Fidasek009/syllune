@@ -176,7 +176,8 @@ export default defineBackground(() => {
 	browser.action.onClicked.addListener((tab) => {
 		if (tab.id !== undefined) void start({ tabId: tab.id, mode: "article", reveal: true, pageUrl: tab.url })
 	})
-	// Take the locks in the same order everywhere: session first, then pdfReaders. start holds the session lock while it updates the registry, so cleanup cannot erase a newer start.
+	// Take the locks in the same order everywhere: session first, then pdfReaders.
+	// start holds the session lock while it updates the registry, so cleanup cannot erase a newer start.
 	const cleanReadingTab = (tabId: number, reason: "removed" | "loading" | "complete") =>
 		navigator.locks.request(readingLocks.session, () =>
 			navigator.locks.request(readingLocks.pdfReaders, async () => {

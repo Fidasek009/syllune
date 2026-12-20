@@ -54,7 +54,7 @@ type CdpTarget = { targetId: string; type: string; url: string }
 type CdpTargets = { targetInfos: Array<CdpTarget> }
 type CdpSession = { sessionId: string }
 type ProbeMenuResult = { ok?: boolean; error?: string }
-type LastPerformance = { lastSpeechPerformance: SpeechPerformance }
+type LastPerformance = { lastSpeechPerformance?: SpeechPerformance }
 
 let sequence = 0
 // CDP responses vary by method. The transport returns any and callers read their own fields.
@@ -563,7 +563,7 @@ try {
 		async () =>
 			(await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
 				?.recordedAt,
-		(value) => value !== cold.recordedAt,
+		(value) => value !== cold?.recordedAt,
 	)
 	const warm = (await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')"))
 		.lastSpeechPerformance
@@ -588,11 +588,11 @@ try {
 		async () =>
 			(await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
 				?.recordedAt,
-		(value) => value !== warm.recordedAt,
+		(value) => value !== warm?.recordedAt,
 	)
 	const resumed = (await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')"))
 		.lastSpeechPerformance
-	assert(resumed.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
+	assert(resumed?.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
 	if ((await player("document.querySelector('#play').getAttribute('aria-label')")) === "Play")
 		await player("document.querySelector('#play').click()")
 	console.log("Paused reader retained its speech session after service-worker termination.")

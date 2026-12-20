@@ -126,6 +126,9 @@ export function tokenizeEvents(
 			current = sourceWord(event)
 			clauseEnded = false
 		} else if (event.type === "phoneme" && event.phoneme) {
+			// Piper decomposes IPA and skips symbols absent from the model's map.
+			// Retain source spans only for emitted IDs. Do not log reading phonemes.
+			// https://github.com/OHF-Voice/piper1-gpl/blob/main/src/piper/phoneme_ids.py
 			for (const symbol of event.phoneme.normalize("NFD")) {
 				for (const replacement of replacements[symbol] ?? [symbol]) spoken = padded(replacement, current) || spoken
 			}

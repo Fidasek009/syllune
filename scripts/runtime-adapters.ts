@@ -16,7 +16,9 @@ export function adaptOrtImports(source: string, backend: "wasm" | "webgpu") {
 	)
 }
 
-// Minified names come from the pinned Emscripten 1.31.1 asyncify build.
+// Equivalent to Emscripten's Emval method caller without compiling JS strings,
+// which CSP forbids. Names refer to the pinned 1.31.1 asyncify distribution,
+// not first-party globals.
 export const emvalCaller = `function Pb(a,b,c) {
   var [d,...e]=Xg(a,b>>>0);
   var toWire=d.kd.bind(d), fromWire=e.map(t=>t.jd.bind(t));

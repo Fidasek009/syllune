@@ -21,7 +21,7 @@ export class SpeechError extends Error {
 	}
 }
 
-/** Only source-specific failures may be skipped. */
+/** Only source-specific failures may be skipped; runtime and connection failures must surface. */
 export class SpeechTextError extends SpeechError {
 	override name = "SpeechTextError"
 	constructor(message: string) {

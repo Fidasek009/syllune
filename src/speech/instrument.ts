@@ -98,7 +98,8 @@ function fieldText(bytes: Uint8Array, field?: Field): string {
 
 function shareExpressions(bytes: Uint8Array, graph: Array<Field>): Array<Uint8Array> {
 	const original = (field: Field) => bytes.subarray(field.start, field.end)
-	// Graph field 14 holds quantization annotations, and nested graphs can refer to tensor names from the original graph. Renaming an output would break those references.
+	// Graph field 14 holds quantization annotations, and nested graphs can refer to
+	// tensor names from the original graph. Renaming an output would break those references.
 	if (graph.some(({ number }) => number === 14)) return graph.map(original)
 	const nodes = new Map<Field, Array<Field>>()
 	for (const field of graph) {
@@ -139,7 +140,8 @@ function shareExpressions(bytes: Uint8Array, graph: Array<Field>): Array<Uint8Ar
 			node.find(({ number }) => number === 4),
 		)
 		const attributes = node.filter(({ number }) => number === 5)
-		// Node fields 7 and 8 hold the domain and overload. A non-empty value in either field selects a different operator than the default domain and overload.
+		// Node fields 7 and 8 hold the domain and overload. A non-empty value in
+		// either field selects a different operator than the default domain and overload.
 		if (
 			names.length === 1 &&
 			output &&
@@ -197,6 +199,7 @@ function modelGraph(bytes: Uint8Array): Field {
 	return graph
 }
 
+/** Expose VITS durations and merge repeated deterministic graph operations. */
 export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 	const bytes = new Uint8Array(source)
 	const graph = modelGraph(bytes)
@@ -212,7 +215,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 			return value ? decoder.decode(bytes.subarray(value.payload, value.end)) : ""
 		}
 		if (text(4) === "Ceil") ceils.push(text(2))
-		// Exporters set node names inconsistently, so this code matches on the operator type in node field 4 instead of the name in field 3.
+		// Exporters set node names inconsistently, so this code matches on the operator
+		// type in node field 4 instead of the name in field 3.
 		if (text(4) === "ConvTranspose") {
 			upsamplers++
 			let stride: number | undefined
@@ -259,7 +263,8 @@ export function instrumentModel(source: ArrayBuffer): Uint8Array<ArrayBuffer> {
 	)
 }
 
-/** TensorProto field 1, dims, holds packed int64 values in newer exporters and plain int64 values in older exporters. */
+/** TensorProto field 1, dims, holds packed int64 values in newer exporters
+ * and plain int64 values in older exporters. */
 function tensorDims(bytes: Uint8Array, initializer: Field): Array<number> {
 	const dims: Array<number> = []
 	for (const member of fields(bytes, initializer.payload, initializer.end)) {
@@ -302,7 +307,12 @@ function initializerName(bytes: Uint8Array, field: Field): string {
 	return memberText(bytes, field, 8)
 }
 
-/** This function splits the model for parallel decoder workers that run without shared memory. */
+/**
+ * Cut an instrumented voice in two so decoder workers can decode latent windows
+ * without shared memory. The encoder keeps the text encoder, flow, duration
+ * predictor and everything before the vocoder's first transposed convolution;
+ * the decoder keeps the upsampling half and takes the encoder's last tensor.
+ */
 export function splitVoice(source: ArrayBuffer): SplitVoice {
 	const bytes = new Uint8Array(source)
 	const graph = modelGraph(bytes)

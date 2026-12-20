@@ -1,3 +1,5 @@
+import { isFloat32Array } from "./worker-protocol.ts"
+
 export type DecoderRequest =
 	| { id: number; type: "load"; model: ArrayBuffer }
 	| { id: number; type: "decode"; latent: Float32Array<ArrayBuffer>; dims: [number, number, number] }
@@ -6,10 +8,6 @@ export type DecoderResponse =
 	| { id: number; ok: true; type: "load"; loadMs: number }
 	| { id: number; ok: true; type: "decode"; pcm: Float32Array<ArrayBuffer> }
 	| { id: number; ok: false; error: string }
-
-function isFloat32Array(value: unknown): value is Float32Array {
-	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
-}
 
 function isDims(value: unknown): value is [number, number, number] {
 	return Array.isArray(value) && value.length === 3 && value.every((dim) => Number.isSafeInteger(dim) && dim > 0)

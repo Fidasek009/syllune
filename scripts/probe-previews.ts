@@ -20,7 +20,7 @@ for (const browser of ["chrome", "firefox"]) {
 	const packaged = await Array.fromAsync(new Bun.Glob("**/*.{wav,mp3,ogg,m4a}").scan(`${root}/.output/${browser}-mv3`))
 	if (packaged.length) throw new Error(`Bundled audio remains: ${packaged.join(", ")}`)
 }
-// VM cannot launch Chromium's sandbox.
+// Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
 const view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
 const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []

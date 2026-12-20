@@ -89,6 +89,7 @@ type PageState = {
 }
 const owners = new WeakMap<Text, PageState>()
 const renderers = new Map<Element, PageState>()
+// Pages are created in order; index 0 is page 1.
 const pageStates: Array<PageState> = []
 let nextPage: Promise<PageState> | undefined
 let articleSource: ReadingDocument | undefined
@@ -471,7 +472,8 @@ function setPageMetrics(section: HTMLElement, viewport: PageState["viewport"], s
 	section.style.setProperty("--total-scale-factor", String(scale))
 }
 
-// Caps keep canvases within browser limits.
+// The page raster is background only; the text layer stays crisp at any zoom.
+// These caps keep re-rendered pages inside browser canvas limits.
 const MAX_CANVAS_SIDE = 16_384
 const MAX_CANVAS_AREA = 24_000_000
 const MIN_ZOOM = 0.5
@@ -515,6 +517,7 @@ function applyZoom() {
 		scrollTo({ top: Math.max(0, top - innerHeight / 2), left: Math.max(0, left - innerWidth / 2) })
 	}
 	zoomLevel.textContent = `${Math.round(zoom * 100)}%`
+	// Re-rasterize visible pages only once the zoom gesture settles; layout stays immediate during the gesture.
 	clearTimeout(paintTimer)
 	paintTimer = setTimeout(() => {
 		for (const item of pageStates) {
@@ -618,7 +621,8 @@ async function handleCommand(command: PdfCommand) {
 	await reading
 }
 
-// The sync guard returns undefined for other messages so their listeners run. load() awaits ownTab, so tabId is set before fetch starts.
+// The sync guard returns undefined for other messages so their listeners run.
+// load() awaits ownTab, so tabId is set before fetch starts.
 // eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
 	if (
@@ -930,7 +934,8 @@ async function load() {
 			let reason = error.message
 			let line: number | undefined
 			try {
-				// Log only packaged-code metadata, never the PDF URL or text.
+				// Recover the module error swallowed by PDF.js. Only packaged-code
+				// metadata is logged, never a PDF URL or selected text.
 				/* eslint-disable import/no-absolute-path -- Packaged runtime asset */
 				await import(/* @vite-ignore */ "/pdf-runtime/pdf.worker.mjs")
 				/* eslint-enable import/no-absolute-path */
@@ -953,6 +958,7 @@ async function load() {
 	})
 	pageCount = pdf.numPages
 	documentReady.resolve(pdf)
+	// The opening page is the viewer and the first surface that can take a selection.
 	const first = await pageThrough(1)
 	await ensureText(first).catch(() => {})
 	status.textContent = ""

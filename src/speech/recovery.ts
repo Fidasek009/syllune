@@ -5,6 +5,7 @@ import { SpeechTextError } from "./errors.ts"
 const MAX_RECOVERY_DEPTH = 3
 const FALLBACK_SAMPLE_RATE = 22_050
 
+/** Bisect a source-specific failure at word boundaries; keep all usable audio in order. */
 export async function synthesizeWithRecovery(
 	text: string,
 	synthesize: (text: string) => Promise<SpeechClip>,
@@ -26,6 +27,7 @@ export async function synthesizeWithRecovery(
 				skipped = true
 				return
 			}
+			// At most 15 attempts per normal reading chunk; never retry indefinitely.
 			const right = middle.index + middle[0].length
 			await visit(input.slice(0, middle.index), offset, depth + 1)
 			await visit(input.slice(right), offset + right, depth + 1)

@@ -18,7 +18,8 @@ async function checkCleanCodePdfInBrowser() {
 	const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)))]
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("")
-	// Hash strips only first numbered margin lines; p.26 rotated text stays intact.
+	// Derived from the pinned PDF with only its first numbered margin lines removed.
+	// Page 26 stays intact because it contains rotated text. No body text is omitted.
 	if (hash !== "ef1b22a2a66c7d209f6eb4a82bc6be2cd8a74f0e77a527468b7eca2ebd6df332")
 		throw Error("Clean Code reading text differs from the checked decoration-only extraction: " + hash)
 	if (document.querySelectorAll(".pdf-page").length !== 462) throw Error("Clean Code page count changed")

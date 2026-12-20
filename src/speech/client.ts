@@ -5,16 +5,12 @@ import type { SpeechClip, SpeechRequest, SpeechResponse } from "./protocol.ts"
 import { type SpeechDiagnostics, speechDiagnostics } from "./diagnostics.ts"
 import { SPEECH_REQUEST_TIMEOUT_MS, speechFailure } from "./errors.ts"
 import { sendSpeechHost, SPEECH_CLIENT_PORT } from "./host-protocol.ts"
+import { isFloat32Array } from "./worker-protocol.ts"
 
 type SpeechCommand =
 	| Omit<Extract<SpeechRequest, { type: "load" }>, "id">
 	| Omit<Extract<SpeechRequest, { type: "synthesize" }>, "id">
 	| { type: "cancel" }
-
-// Typed arrays from another realm fail instanceof in Firefox frames.
-function isPcm(value: unknown): value is Float32Array<ArrayBuffer> {
-	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
-}
 
 const MAX_PCM_SAMPLES = 32_000_000
 
@@ -118,14 +114,14 @@ export class SpeechClient {
 		const { clip } = await this.request({ type: "synthesize", text, speed })
 		if (
 			!clip ||
-			!(typeof clip.pcm === "string" || isPcm(clip.pcm)) ||
+			!(typeof clip.pcm === "string" || isFloat32Array(clip.pcm)) ||
 			clip.pcm.length > MAX_PCM_SAMPLES ||
 			!Number.isFinite(clip.sampleRate) ||
 			!Array.isArray(clip.words)
 		)
 			throw speechFailure("unavailable")
 		let pcm: Float32Array<ArrayBuffer>
-		if (isPcm(clip.pcm)) pcm = clip.pcm
+		if (isFloat32Array(clip.pcm)) pcm = clip.pcm
 		else {
 			let bytes: Uint8Array<ArrayBuffer>
 			try {

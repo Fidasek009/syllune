@@ -25,7 +25,7 @@ export async function publishRelease(tag: string, files: Array<string>, run: Run
 	const view = await run(["release", "view", tag, "--json", "isDraft,assets"])
 	let json = view.exitCode === 0 ? view.stdout : ""
 	if (!json) {
-		// Retry-safe: notes generate before upload/publication.
+		// Notes generation happens before assets/publication. A failed creation is safe to retry.
 		await checked(["release", "create", tag, "--draft", "--verify-tag", "--generate-notes"])
 		json = await checked(["release", "view", tag, "--json", "isDraft,assets"])
 	}

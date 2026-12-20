@@ -39,7 +39,7 @@ const opening = () =>
 		})
 	}))
 
-/** Resolve on commit, not request success. */
+/** Resolve only after commit, including for writes whose request succeeds before abort. */
 export async function voiceOperation<T>(
 	mode: IDBTransactionMode,
 	run: (store: VoiceStoreAccess) => IDBRequest<T>,
