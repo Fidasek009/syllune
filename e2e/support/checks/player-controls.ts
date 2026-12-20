@@ -2,7 +2,7 @@ import type { ProbeWindow } from "@@/tools/shared/observe-player-audio.ts"
 
 import { pageScript } from "@@/tools/shared/page-script.ts"
 
-// This check requires active playback. Drivers check keyboard dismissal.
+// Requires active playback; drivers check keyboard dismissal.
 async function verifyVolume() {
 	const probeWindow = window as ProbeWindow
 	const settle = async (predicate: () => boolean) => {
@@ -155,8 +155,7 @@ export const checkVolume = pageScript(verifyVolume)
 export const checkSpeedPanel = pageScript(verifySpeedPanel)
 export const checkSpeedFocus = pageScript(verifySpeedPanel, true)
 export const failNextPlayback = pageScript(failPlayback)
-// Raw in-page functions for Chrome legs, which pass typed functions to page.evaluate.
-// Aliases keep the pageScript strings above byte-identical for Firefox legs.
+// Chrome legs pass the raw functions to page.evaluate; Firefox uses the pageScript strings above.
 export const checkVolumeInBrowser = verifyVolume
 export const checkSpeedPanelInBrowser = verifySpeedPanel
 export const failNextPlaybackInBrowser = failPlayback

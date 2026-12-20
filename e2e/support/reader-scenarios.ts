@@ -18,7 +18,6 @@ export type SelectionScope = {
 	session: string
 }
 
-// Keep the functions below self-contained. TypeScript checks them here. Drivers serialize their text unchanged.
 function playerState() {
 	const play = document.querySelector<HTMLButtonElement>("#play")
 	const next = document.querySelector<HTMLButtonElement>("#next")

@@ -88,7 +88,7 @@ test.describe("voice previews in the packaged extension", () => {
 		})
 		extensionPage.on("requestfailed", (request) => {
 			const errorText = request.failure()?.errorText
-			// Stopping a preview aborts its fetch; CDP reported those failures as canceled.
+			// Stopping a preview aborts its fetch.
 			if (errorText && errorText !== "net::ERR_ABORTED") networkFailures.push({ url: request.url(), errorText })
 		})
 		extensionPage.on("response", (response) => {
@@ -133,7 +133,7 @@ test.describe("voice previews in the packaged extension", () => {
 					)
 					break
 				} catch (cause) {
-					// The VM network can change during a run. Retry once through the UI. A second failure fails this test.
+					// The network can change mid-run; retry once through the UI.
 					if (
 						attempt === 0 &&
 						networkFailures.some(

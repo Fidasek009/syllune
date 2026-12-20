@@ -22,7 +22,6 @@ export async function checkPdfSelectionInBrowser() {
 	}
 	function record(value: unknown): Record<string, unknown> {
 		if (!value || typeof value !== "object") throw Error("Invalid PDF probe response")
-		// The guard above proves value is an object. Cast it to the Record shape callers read.
 		return value as Record<string, unknown>
 	}
 	function highlightRange(): Range {

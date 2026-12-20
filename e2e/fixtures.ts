@@ -17,15 +17,9 @@ export type ExtensionWorkerFixtures = {
 	instrumentExtension: { install?: InstrumentExtension }
 }
 
-// Worker-scoped because suites are sequential narratives over shared extension state:
-// voice downloads and player state persist across the tests in a file, exactly as the
-// old beforeAll/afterAll harness behaved. One copied extension, one persistent context,
-// and one page serve the whole file; teardown closes the context and removes the copy.
-//
-// Suites customize the copied extension before launch at file scope with
-// `test.use({ instrumentExtension: { install: async (dir) => { ... } } })`.
-// The hook is object-wrapped because Playwright excludes bare functions from option types.
-// It receives the copied extension directory after copyProbeExtension and before launch.
+// Worker-scoped: tests in a file share voice downloads and player state, so one copied
+// extension and context serve the file. Playwright excludes bare functions from option
+// types, so the install hook is object-wrapped.
 export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 	instrumentExtension: [
 		async ({}, use) => {
@@ -68,9 +62,7 @@ export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 		},
 		{ scope: "worker" },
 	],
-	// Verified against chromium.launchPersistentContext here: context.browser() returns
-	// the launched Browser, and Browser.version() is the Chromium version string. The
-	// user-agent parse is only a fallback for a null browser.
+	// context.browser() can be null; the user-agent parse is the fallback.
 	browserVersion: [
 		async ({ extensionContext, extensionPage }, use) => {
 			const version = extensionContext.browser()?.version()

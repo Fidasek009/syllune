@@ -136,7 +136,7 @@ export async function captureStoreReading(): Promise<void> {
 		)
 		assert(player, "Missing capture player target")
 		await waitFor(() => player.evaluate(() => !!document.querySelector("#bar")), Boolean, 20)
-		// Playwright's trusted click supplies the user activation the old CDP userGesture evaluate provided.
+		// A trusted click supplies user activation.
 		const advancePlayer = async (action: "play" | "pause") => {
 			const state = await player.evaluate(readPlayerState, passage)
 			const shouldClick =

@@ -25,9 +25,7 @@ import { mkdir } from "node:fs/promises"
 
 import { expect, test } from "./fixtures.ts"
 
-// Product probes run real browsers, downloads, audio, and PDF loads. The old
-// runner allowed each phase until its internal waits expired; 600s per test
-// preserves that budget under Playwright's per-test timeout.
+// Real downloads, audio and PDF loads exceed Playwright's default timeout.
 const probeTimeout = 600_000
 
 async function requireBuild(browserName: "chrome") {
@@ -63,53 +61,44 @@ function selectAllChildren(selector: string) {
 	selection.selectAllChildren(element)
 }
 
-/** Self-contained for page.evaluate. */
 function highlightedText() {
 	return [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
 		.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
 		.join("")
 }
 
-/** Self-contained for page.evaluate. */
 function visibilityState() {
 	return document.visibilityState
 }
 
-/** Self-contained for page.evaluate. */
 function sourceReady() {
 	return document.readyState === "complete" && !!document.querySelector("#selection")
 }
 
-/** Self-contained for page.evaluate. */
 function viewIs(expected: string) {
 	return document.querySelector<HTMLElement>("#bar")?.dataset.view === expected
 }
 
-/** Self-contained for page.evaluate. */
 function setupIsOnlyView() {
 	return (
 		!!document.querySelector<HTMLElement>("#playback")?.hidden && !document.querySelector<HTMLElement>("#setup")?.hidden
 	)
 }
 
-/** Self-contained for page.evaluate. */
 function activeElementId() {
 	return document.activeElement?.id ?? ""
 }
 
-/** Self-contained for page.evaluate. */
 function barFitsViewport() {
 	const bar = document.querySelector<HTMLElement>("#bar")
 	return !!bar && Math.abs(innerHeight - bar.getBoundingClientRect().height) < 2
 }
 
-/** Self-contained for page.evaluate. */
 function narrowBarFitsViewport() {
 	const bar = document.querySelector<HTMLElement>("#bar")
 	return innerWidth < 360 && !!bar && Math.abs(innerHeight - bar.getBoundingClientRect().height) < 2
 }
 
-/** Self-contained for page.evaluate. */
 function barLayout() {
 	return {
 		width: innerWidth,
@@ -124,46 +113,38 @@ function barLayout() {
 	}
 }
 
-/** Self-contained for page.evaluate. */
 function speedPanelTall() {
 	const bar = document.querySelector<HTMLElement>("#bar")
 	return !!bar && innerHeight > bar.getBoundingClientRect().height + 50
 }
 
-/** Self-contained for page.evaluate. */
 function hideSpeedPanel() {
 	document.querySelector<HTMLElement>("#speed-panel")?.hidePopover()
 }
 
-/** Self-contained for page.evaluate. */
 function breakEmbeddedStorage() {
 	;(indexedDB as { open: unknown }).open = () => {
 		throw Error("Embedded frame storage is unavailable")
 	}
 }
 
-/** Self-contained for page.evaluate. */
 function playerStatus() {
 	return document.querySelector("#status")?.textContent ?? ""
 }
 
-/** Self-contained for page.evaluate. */
 function statusIs(expected: string) {
 	return (document.querySelector("#status")?.textContent ?? "") === expected
 }
 
-/** Self-contained for page.evaluate. */
 function statusReady() {
 	const status = document.querySelector("#status")?.textContent ?? ""
 	return status.length > 0 && !status.includes("Preparing") && !status.includes("Getting")
 }
 
-/** Self-contained for page.evaluate. */
 function voicePickerValue() {
 	return document.querySelector<HTMLElement>("#voice")?.dataset.value ?? ""
 }
 
-/** Self-contained for page.evaluate. */
 function readingWithVoice(voiceId: string) {
 	return (
 		document.querySelector<HTMLElement>("#voice")?.dataset.value === voiceId &&
@@ -171,26 +152,22 @@ function readingWithVoice(voiceId: string) {
 	)
 }
 
-/** Self-contained for page.evaluate. */
 async function setStoredVoice(voiceId: string) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	await api.storage.local.set({ voice: voiceId })
 }
 
-/** Self-contained for page.evaluate. */
 async function setVoiceChange(change: { id: string; revision: string }) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	await api.storage.local.set({ voiceChange: { id: change.id, deleted: true, revision: change.revision } })
 }
 
-/** Self-contained for page.evaluate. */
 async function voiceChangeRevision() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const stored = (await api.storage.local.get("voiceChange")).voiceChange as { revision?: string } | undefined
 	return stored?.revision ?? ""
 }
 
-/** Self-contained for page.evaluate. */
 function restoreVolume() {
 	const volume = document.querySelector<HTMLInputElement>("#volume")
 	if (!volume) throw new Error("Volume slider is missing")
@@ -199,60 +176,50 @@ function restoreVolume() {
 	volume.dispatchEvent(new Event("change"))
 }
 
-/** Self-contained for page.evaluate. */
 function volumePanelClosed() {
 	return !document.querySelector<HTMLElement>("#volume-panel")?.matches(":popover-open")
 }
 
-/** Self-contained for page.evaluate. */
 function volumePanelClosedWithBar() {
 	return (
 		!document.querySelector<HTMLElement>("#volume-panel")?.matches(":popover-open") && !!document.querySelector("#bar")
 	)
 }
 
-/** Self-contained for page.evaluate. */
 function playLabel() {
 	return document.querySelector("#play")?.getAttribute("aria-label") ?? ""
 }
 
-/** Self-contained for page.evaluate. */
 function playEnabled() {
 	const play = document.querySelector<HTMLButtonElement>("#play")
 	return !!play && !play.disabled
 }
 
-/** Self-contained for page.evaluate. */
 function messageIsQuiet() {
 	return document.querySelector("#message")?.classList.contains("quiet") ?? false
 }
 
-/** Self-contained for page.evaluate. */
 function countReaderHosts() {
 	return document.querySelectorAll("[data-read-aloud]").length
 }
 
-/** Self-contained for page.evaluate. */
 function readerGone() {
 	return document.querySelector("[data-read-aloud]") === null
 }
 
-/** Self-contained for page.evaluate. */
 function sourcePaddingTop() {
 	return document.documentElement.style.paddingTop
 }
 
-/** Self-contained for page.evaluate. */
 function setHashSection() {
 	history.replaceState(null, "", "#section")
 }
 
-/** Self-contained for page.evaluate. */
 function sourceHash() {
 	return location.hash
 }
 
-/** Self-contained for page.evaluate (probeHighlights is installed by observeHighlightCommands). */
+/** probeHighlights is installed by observeHighlightCommands. */
 function highlightsStartedOrPressPlay() {
 	const probe = globalThis as unknown as { probeHighlights?: Array<HighlightRange> }
 	return (
@@ -261,19 +228,16 @@ function highlightsStartedOrPressPlay() {
 	)
 }
 
-/** Self-contained for page.evaluate. */
 function clearProbeHighlights() {
 	const probe = globalThis as unknown as { probeHighlights: Array<HighlightRange> }
 	probe.probeHighlights.length = 0
 }
 
-/** Self-contained for waitForFunction. */
 function highlightSeen(range: HighlightRange) {
 	const probe = globalThis as unknown as { probeHighlights?: Array<HighlightRange> }
 	return (probe.probeHighlights ?? []).some((word) => word.start === range.start && word.end === range.end)
 }
 
-/** Self-contained for page.evaluate. */
 function highlightDiagnostics() {
 	const probe = globalThis as unknown as { probeHighlights: Array<HighlightRange> }
 	return {
@@ -288,7 +252,6 @@ type ProbeAudioState = {
 	elements: Array<{ paused: boolean; currentTime: number; readyState: number }>
 }
 
-/** Self-contained for page.evaluate. */
 function navigationDiagnostics() {
 	const probe = globalThis as unknown as { __probeAudio: ProbeAudioState; probeHighlights: Array<HighlightRange> }
 	return {
@@ -305,33 +268,28 @@ function navigationDiagnostics() {
 	}
 }
 
-/** Self-contained for page.evaluate. */
 function resetHighlightProbe() {
 	const probe = globalThis as unknown as { probeWords: Array<HighlightRange>; freezeOnHighlight: boolean }
 	probe.probeWords.length = 0
 	probe.freezeOnHighlight = true
 }
 
-/** Self-contained for waitForFunction. */
 function lastProbeWordIn(range: HighlightRange) {
 	const probe = globalThis as unknown as { probeWords?: Array<HighlightRange> }
 	const word = probe.probeWords?.at(-1)
 	return !!word && word.start >= range.start && word.end < range.end
 }
 
-/** Self-contained for page.evaluate. */
 function probeAudioSources() {
 	const probe = globalThis as unknown as { __probeAudio?: { sources: number } }
 	return probe.__probeAudio?.sources ?? 0
 }
 
-/** Self-contained for page.evaluate. */
 async function readerDocument() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	return await api.runtime.sendMessage({ type: "reader", session: location.hash.slice(1), command: "document" })
 }
 
-/** Self-contained for page.evaluate. */
 async function chromeReaderContract() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const tab = await api.tabs.getCurrent()
@@ -348,7 +306,6 @@ async function chromeReaderContract() {
 	}
 }
 
-/** Self-contained for page.evaluate (installed as an init-time probe patch). */
 function observeHighlightCommands() {
 	const probe = globalThis as unknown as {
 		chrome: typeof browser
@@ -373,7 +330,6 @@ function observeHighlightCommands() {
 	}) as typeof send
 }
 
-/** Self-contained for page.evaluate (installed as an init-time probe patch). */
 function pauseOnFirstHighlight() {
 	const probe = globalThis as unknown as {
 		chrome: typeof browser
@@ -406,25 +362,21 @@ function pauseOnFirstHighlight() {
 	}) as typeof send
 }
 
-/** Self-contained for page.evaluate. */
 async function sendProbeMessage(message: object) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	return await api.runtime.sendMessage<object, ProbeMenuResult | undefined>(message)
 }
 
-/** Self-contained for page.evaluate. */
 async function injectReaderScript(tabId: number) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	await api.scripting.executeScript({ target: { tabId }, files: ["content-scripts/reader.js"] as never })
 }
 
-/** Self-contained for page.evaluate. */
 async function removeTabById(tabId: number) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	await api.tabs.remove(tabId)
 }
 
-/** Self-contained for page.evaluate. */
 async function createTabWithUrl(url: string) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const created = await api.tabs.create({ url, active: true })
@@ -432,7 +384,6 @@ async function createTabWithUrl(url: string) {
 	return { id: created.id }
 }
 
-/** Self-contained for page.evaluate. */
 async function readLastSpeechPerformance() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	return (await api.storage.local.get("lastSpeechPerformance")).lastSpeechPerformance as SpeechPerformance | undefined
@@ -442,8 +393,7 @@ test.describe.configure({ mode: "serial" })
 
 test.describe("chrome product probe", () => {
 	const root = projectRoot
-	// Worker-scoped fixture state captured in beforeAll; the suite is a serial
-	// narrative over one page and one extension storage, as before.
+	// Shared across the serial tests below.
 	let context!: BrowserContext
 	let voicesPage!: Page
 	let sourcePage!: Page
@@ -670,8 +620,7 @@ test.describe("chrome product probe", () => {
 		console.log("Aborted voice deletion retained the voice and active reader without a committed notification.")
 		const revision = crypto.randomUUID()
 		await frame.evaluate(setVoiceChange, { id: "en_US-ljspeech-medium", revision })
-		// Condition wait replacing the old fixed sleep: the stale notification is
-		// only observable once its storage write is readable back.
+		// Poll: the stale notification is observable only once its storage write reads back.
 		await expect.poll(() => frame.evaluate(voiceChangeRevision), { timeout: 5_000 }).toBe(revision)
 		assert(
 			await frame.evaluate(readingWithVoice, "en_US-ljspeech-medium"),
@@ -743,9 +692,7 @@ test.describe("chrome product probe", () => {
 		const paddingBefore = await sourcePage.evaluate(sourcePaddingTop)
 		const hostCountBefore = await sourcePage.evaluate(countReaderHosts)
 		await sourcePage.evaluate(setHashSection)
-		// Condition wait replacing the old fixed sleep: replaceState fires no
-		// hashchange and the reader installs no hash listener, so wait for the
-		// URL itself to take the new value, then assert the reader is intact.
+		// replaceState fires no hashchange and the reader installs no hash listener, so poll the URL.
 		await expect.poll(() => sourcePage.evaluate(sourceHash), { timeout: 5_000 }).toBe("#section")
 		assert((await sourcePage.evaluate(countReaderHosts)) === 1, "A hash change closed the reader")
 		await probeExtension({ type: "probe-action-click", tab: { id: tabId } })
@@ -770,8 +717,7 @@ test.describe("chrome product probe", () => {
 			player: async <T>(operation: () => T | Promise<T>): Promise<T> => playerFrame().evaluate(operation),
 			source: async <T>(operation: (selector: string) => T | Promise<T>, selector: string): Promise<T> =>
 				sourcePage.evaluate(operation, selector),
-			// A locator click is a native trusted gesture, so it supplies the user
-			// activation the old CDP Runtime.evaluate userGesture click faked.
+			// A locator click is a trusted gesture, supplying user activation.
 			pressPlay: async () => {
 				await playerFrame().locator("#play").click()
 			},
@@ -977,7 +923,7 @@ test.describe("chrome product probe", () => {
 		)
 		await mdPage.screenshot({ path: `${root}/.cache/product-probe/md-dash.png` })
 		console.log("MD Dash next/previous navigation passed without restarting at the article beginning.")
-		// The deletion test closes this player through its frame; keep it reachable.
+		// Used by the deletion test below.
 		mdPlayerFrameForDeletion = mdFrame
 	})
 

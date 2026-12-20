@@ -68,8 +68,7 @@ function pdfReady() {
 	}
 }
 
-// Try both globals: Chrome exposes `chrome` and Firefox exposes `browser`.
-// The probe page may provide either name.
+// Chrome exposes `chrome`; Firefox exposes `browser`.
 async function preparePdfMapping() {
 	const globals = globalThis as unknown as { chrome: typeof extensionBrowser; browser?: typeof extensionBrowser }
 	const api = globals.browser ?? globals.chrome

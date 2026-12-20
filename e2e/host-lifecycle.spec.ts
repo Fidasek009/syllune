@@ -18,7 +18,7 @@ type HostFixtureWindow = Window &
 		__hostFixture?: HostFixtureState
 	}
 
-// The probe runs this on the copied player page. That page keeps sender validation and needs no model.
+// The copied player page keeps sender validation and needs no model.
 async function prepareHost() {
 	const fixture = window as HostFixtureWindow
 	const response: unknown = await fixture.chrome.runtime.sendMessage({ type: "prepare-speech-host" })
@@ -108,7 +108,6 @@ async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
 	}
 }
 
-// pageScript serializes this function and writes it into the offscreen page.
 // The DOM types do not declare the chrome global, so the cast reads it.
 function installOffscreenPolicyProbe() {
 	type Reply = {
@@ -137,7 +136,6 @@ function installOffscreenPolicyProbe() {
 
 const withSpeech = Bun.env.HOST_LIFECYCLE_SPEECH === "1"
 const fixture = `${projectRoot}/.cache/piper/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx`
-// This fixture shortens only the deadlines. The broker and lifecycle code stay unchanged.
 const shortened = Bun.env.HOST_LIFECYCLE_REAL_TIME !== "1"
 const retentionMs = shortened ? 1600 : 120_000
 const leaseMs = shortened ? 700 : 10_000
@@ -175,8 +173,6 @@ async function waitForHostTarget() {
 	return await hostTarget()
 }
 
-// Chrome-only suite: the original ran copyProbeExtension("chrome", ...) with no Firefox leg,
-// so there is no host-lifecycle.firefox.test.ts split.
 test.use({
 	instrumentExtension: {
 		install: async (extension: string) => {
@@ -324,7 +320,7 @@ test.describe("host lifecycle", () => {
 
 	test("a reserved preparation protects the delayed client connection across the idle deadline", async () => {
 		test.setTimeout(retentionMs + leaseMs + (retentionMs / 1000 + 15) * 1000 + 120_000)
-		// Reserve before expiry. The connect gap crosses the old deadline, so the host must stay open.
+		// Reserve before expiry; the connect gap crosses the retention deadline, so the host must stay open.
 		await sleep(Math.max(0, retentionMs - leaseMs / 2))
 		await page.evaluate(prepareHost)
 		await sleep(leaseMs * 0.75)

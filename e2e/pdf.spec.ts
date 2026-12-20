@@ -1,11 +1,8 @@
-// PDF probe suite. Run explicitly with `bunx playwright test e2e/pdf.spec.ts`.
-//
 // Suite options, read from Bun.env:
 //   PDF_CHECK_ACCESS_ONLY=1  Run only the no-host-grant permission-recovery check (no host grant, no source tab).
 //   PDF_SKIP_ACCESS_CHECK=1  Skip the preliminary access-only check. Otherwise a normal run first spawns
 //                            this file with PDF_CHECK_ACCESS_ONLY=1 and requires it to pass.
-//   PDF_CHECK_SPEECH=1       Also run the cross-page speech check against the cached pinned English model
-//                            (selects the thesis fixture, as probe:pdf:speech did).
+//   PDF_CHECK_SPEECH=1       Also run the cross-page speech check against the cached pinned English model.
 //   PDF_BENCHMARK=thesis     Use the MUNI thesis fixture instead of Clean Code. Speech selects it too.
 //   PDF_SMOKE=1              Only wait for the first painted page and run the zoom check, then stop.
 //   PDF_LOCAL=1              Also open the local benchmark PDF (file picker, or directly when granted).
@@ -119,7 +116,6 @@ const indexingChecks: Array<unknown> = []
 
 const waitForPdf = <T>(read: () => Promise<T>, accept: (value: T) => boolean) => waitFor(read, accept, 90)
 
-// The old probe waited 90 seconds; Playwright waits keep that deadline explicitly.
 const pdfWait = { timeout: 90_000 }
 
 function readPdfIndexingState() {
@@ -370,7 +366,7 @@ test.describe("PDF probe", () => {
 				undefined,
 				pdfWait,
 			)
-			// Previous CDP captures are 1280x720 viewport PNGs, so preserve that evidence shape explicitly.
+			// Viewport-only screenshot, matching the evidence shape.
 			await extensionPage.screenshot({ path: `${root}/.cache/product-probe/pdf-reading.png`, fullPage: false })
 		})
 
@@ -471,7 +467,6 @@ test.describe("PDF probe", () => {
 						() => extensionPage.evaluate(pdfLocalRecovery),
 						(value) => value !== "",
 					)
-					// An already-granted unpacked extension may open directly.
 					if (recovery === "choose") {
 						// "Choose PDF" clicks the hidden input, so Playwright intercepts its file chooser.
 						const chooser = extensionPage.waitForEvent("filechooser")

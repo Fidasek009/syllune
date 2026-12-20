@@ -19,8 +19,7 @@ import { pageScript, readHighlightedText } from "@@/tools/shared/page-script.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, it } from "bun:test"
 
-// Product probes run real browsers, downloads, audio, and PDF loads. The old
-// runners had no per-phase deadline beyond their internal waits.
+// Real downloads, audio and PDF loads exceed Playwright's default timeout.
 const probeTimeout = 600_000
 
 async function requireBuild(browserName: "chrome" | "firefox") {
@@ -99,7 +98,6 @@ async function verifySpeed(player: Evaluate, label: string) {
 	return liveSpeed
 }
 
-// pageScript serializes this function and runs it in the extension page.
 async function firefoxReaderContract() {
 	const api = (globalThis as unknown as { browser: typeof browser }).browser
 	const session = location.hash.slice(1)
@@ -121,7 +119,6 @@ async function saveInstalledVoice() {
 	page.__probeSavedVoice = voice
 }
 
-// pageScript serializes this function, so the cast that reads the browser global stays inside it.
 async function restoreInstalledVoice() {
 	// Resolved in the extension page, where copyProbeExtension bundles voice-fixtures.js.
 	const voiceFixturesSpecifier: string = "./voice-fixtures.js"

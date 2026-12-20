@@ -1,6 +1,3 @@
-// Native-entry e2e drives real browser and OS context menus against a live display.
-// Run explicitly with `bun test e2e`; `bun test tests` does not discover this directory.
-// Firefox leg only: the Chrome leg moved to native-entry.spec.ts (@playwright/test).
 import { getVoice } from "@/speech/catalog.ts"
 import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
 import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
@@ -83,7 +80,7 @@ async function nativeEntryFixture(browser: "chrome" | "firefox") {
 	}
 }
 
-// Callers serialize this function with pageScript. It observes real Audio elements.
+// Serialized with pageScript; observes real Audio elements.
 function nativeEntryState() {
 	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
@@ -111,7 +108,7 @@ describe("native entry in Firefox", () => {
 	async function consume(s: ReadableStream<Uint8Array>) {
 		for await (const c of s) log += new TextDecoder().decode(c)
 	}
-	// WebDriver replies have no types here. Callers read the fields they need.
+	// WebDriver replies are untyped JSON.
 	async function command(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<any> {
 		const r = await fetch(endpoint + path, {
 			method,

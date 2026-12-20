@@ -2,9 +2,6 @@ import { getVoice } from "@/speech/catalog.ts"
 import { chromeExecutable, extensionServiceWorkerId } from "@@/tools/shared/extension-browser.ts"
 import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
 import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
-// Chrome native-entry leg (@playwright/test + fixtures). The Firefox leg lives in
-// native-entry.firefox.test.ts (bun:test + WebDriver, mechanism preserved).
-// The headed OS-window segment needs a display: it is env-gated on DISPLAY (see below).
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test"
 import { $ } from "bun"
 
@@ -42,7 +39,7 @@ function readerDocument() {
 	return api.runtime.sendMessage({ type: "reader", session: location.hash.slice(1), command: "document" })
 }
 
-// Callers serialize this function with pageScript. It observes real Audio elements.
+// Serialized with pageScript; observes real Audio elements.
 function nativeEntryState() {
 	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
@@ -80,17 +77,14 @@ function nativeEntryChromeData() {
 type NativeEntryChromeData = ReturnType<typeof nativeEntryChromeData>
 
 let fixtureData!: NativeEntryChromeData
-// Env gate for the headed segment only: set in beforeAll, keyed on DISPLAY presence
-// (plus the original xdotool/Chrome-executable prerequisites). The headless download
-// case below does not depend on it and still runs.
+// Gates only the headed segment; the headless download case still runs.
 let headedUnavailable = ""
 const fixtureScriptErrors: Array<string> = []
 
-// Headed manual-spawn state. Manual spawn is retained because xdotool needs the spawned
-// PID (search --pid / windowfocus) and launchExtensionContext exposes neither a spawned
-// PID nor a headless:false option; Playwright has no equivalent for activating the real
-// OS context menu. DevToolsActivePort polling + connectOverCDP is the path that keeps
-// the spawned PID bound to the Playwright browser.
+// Manual spawn is retained because xdotool needs the spawned PID (search --pid /
+// windowfocus) and launchExtensionContext exposes neither a spawned PID nor a
+// headless:false option. DevToolsActivePort polling + connectOverCDP binds that PID
+// to the Playwright browser.
 let headedBrowser: Browser | undefined
 let headedContext: BrowserContext | undefined
 let headedPage: Page | undefined
@@ -205,9 +199,8 @@ async function recordEvidence(browserVersion: string, time: number) {
 	)
 }
 
-// The fixture page serves the headless download case. The headed segment cannot reuse
-// that page's profile, so it spawns its own context (see launchHeadedChrome) and
-// repeats the same production download there as setup for the OS-menu steps.
+// The headed segment cannot reuse the headless page's profile, so it spawns its own
+// context and repeats the download there.
 test.use({
 	instrumentExtension: {
 		install: async (extension: string) => {
@@ -247,7 +240,6 @@ test.describe("native entry in Chrome", () => {
 
 	test("activates Read selection through the real OS context menu in Chrome", async () => {
 		test.skip(headedUnavailable !== "", headedUnavailable)
-		// Includes the headed launch + production-download setup the original ran as the prior case.
 		test.setTimeout(300_000)
 		if (!headedPage) {
 			const headedId = await launchHeadedChrome()
@@ -308,8 +300,7 @@ test.describe("native entry in Chrome", () => {
 		const frame = headedPage.frames().find((candidate) => candidate.url().includes("/player.html"))
 		assert(frame, "Player target is missing")
 		expect(frame.url()).toContain("/player.html")
-		// nativeEntryState throws until the probe is installed, so poll with the retrying
-		// harness reader the original used rather than a predicate that aborts on first throw.
+		// nativeEntryState throws until the probe is installed, so poll rather than assert on first read.
 		const state = await waitFor(
 			() => frame.evaluate(nativeEntryState),
 			(x) => x.time > 0,

@@ -32,8 +32,7 @@ function selectLanguage(language: string) {
 
 async function screenshot(path: string, width: number, height: number, transparent = false) {
 	await view.setViewportSize({ width, height })
-	// Viewport-only PNG (the CDP captureBeyondViewport: false equivalent); omitBackground replaces the
-	// transparent default-background override used for the icons.
+	// omitBackground: the icons need transparency.
 	await Bun.write(`${projectRoot}/${path}`, await view.screenshot({ omitBackground: transparent }))
 }
 try {

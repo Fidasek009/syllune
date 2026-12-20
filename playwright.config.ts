@@ -12,9 +12,7 @@ export default defineConfig({
 	workers: 1,
 	// Flakes are failures to diagnose, not noise to retry away.
 	retries: 0,
-	// Default per-test timeout. Suites whose work legitimately runs longer (for example
-	// the previews streaming test, which sets voices.length * 60s) call test.setTimeout
-	// in the test body instead of relying on a giant global timeout.
+	// Suites needing longer call test.setTimeout in the body instead of a giant global timeout.
 	timeout: 120_000,
 	projects: [
 		{

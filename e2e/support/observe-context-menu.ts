@@ -131,7 +131,6 @@ export async function observeContextMenu(directory: string) {
 	if ([...source.matchAll(registration)].length !== 1) throw new Error("The background menu registration changed")
 	if ([...source.matchAll(actionRegistration)].length !== 1)
 		throw new Error("The background action registration changed")
-	// Rewrite the registrations. Do not replace browser APIs.
 	const instrumented = source
 		.replace(registration, "__probeAddContextMenu(")
 		.replace(actionRegistration, "__probeAddAction(")
