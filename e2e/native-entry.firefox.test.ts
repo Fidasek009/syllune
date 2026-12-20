@@ -82,16 +82,17 @@ async function nativeEntryFixture(browser: "chrome" | "firefox") {
 
 // Serialized with pageScript; observes real Audio elements.
 function nativeEntryState() {
-	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
+	const probe = window as unknown as Window & { __probeAudio?: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
 	if (error) throw new Error(error)
 	const status = document.querySelector("#status")?.textContent
 	if (status === "Press Play to start listening.") throw new Error("Native menu entry requires a second Play gesture")
+	// The audio probe is injected after this frame loads, so pollers see time 0 until it appears.
 	return {
 		status,
 		time: Math.max(
 			0,
-			...probe.__probeAudio.elements.filter((audio) => !audio.paused).map((audio) => audio.currentTime),
+			...(probe.__probeAudio?.elements ?? []).filter((audio) => !audio.paused).map((audio) => audio.currentTime),
 		),
 	}
 }

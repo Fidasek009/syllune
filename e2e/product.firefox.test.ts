@@ -166,8 +166,20 @@ describe("firefox product probe", () => {
 	let tab!: { id: number }
 	let created!: { sessionId: string; capabilities: { browserVersion: string } }
 	let cold: unknown
-	let pdfResult!: { pages: number; characters: number; highlighted: string }
-	let pdfSelectionResult!: { exactSelection?: boolean }
+	let pdfResult: { pages: number; characters: number; highlighted: string } | undefined
+	let pdfSelectionResult: { exactSelection?: boolean } | undefined
+	// bun:test runs later its even after a failure, so evidence is built from flags set only after each section passes.
+	const passedChecks = {
+		noVoiceSetup: false,
+		readerContract: false,
+		iframeStorage: false,
+		download: false,
+		czechReading: false,
+		volumeSpeed: false,
+		recovery: false,
+		pauseCloseDelete: false,
+		pdf: false,
+	}
 
 	const consume = async (stream: ReadableStream<Uint8Array>) => {
 		const decoder = new TextDecoder()
@@ -388,6 +400,7 @@ describe("firefox product probe", () => {
 				],
 			})
 			assert(await script("document.activeElement.id==='close'"), "Firefox setup keyboard order is incorrect")
+			passedChecks.noVoiceSetup = true
 		},
 		probeTimeout,
 	)
@@ -409,6 +422,7 @@ describe("firefox product probe", () => {
 				5,
 			)
 			await run("/frame", { id: null })
+			passedChecks.iframeStorage = true
 		},
 		probeTimeout,
 	)
@@ -423,6 +437,7 @@ describe("firefox product probe", () => {
 				"Firefox origin storage persistence:",
 				await script("navigator.storage?.persisted ? navigator.storage.persisted() : 'unavailable'"),
 			)
+			passedChecks.download = true
 		},
 		probeTimeout,
 	)
@@ -448,6 +463,7 @@ describe("firefox product probe", () => {
 				typeof directReader.document?.text === "string" && directReader.stale?.error,
 				`Firefox reader contract failed: ${JSON.stringify(directReader)}`,
 			)
+			passedChecks.readerContract = true
 		},
 		probeTimeout,
 	)
@@ -502,6 +518,7 @@ describe("firefox product probe", () => {
 				},
 			)
 			console.log("Firefox highlighted Czech source word:", highlight)
+			passedChecks.czechReading = true
 		},
 		probeTimeout,
 	)
@@ -605,6 +622,7 @@ describe("firefox product probe", () => {
 				outsideMessage: "Firefox source-page click left the volume panel open",
 			})
 			await verifySpeed((expression) => script(expression), "Firefox ")
+			passedChecks.volumeSpeed = true
 		},
 		probeTimeout,
 	)
@@ -649,6 +667,7 @@ describe("firefox product probe", () => {
 				5,
 			)
 			await run("/frame", { id: null })
+			passedChecks.recovery = true
 		},
 		probeTimeout,
 	)
@@ -676,6 +695,7 @@ describe("firefox product probe", () => {
 			await run("/window", { handle: voicesHandle })
 			console.log("Firefox pause, close, and deletion passed.")
 			await script(pageScript(restoreInstalledVoice))
+			passedChecks.pauseCloseDelete = true
 		},
 		probeTimeout,
 	)
@@ -731,6 +751,7 @@ describe("firefox product probe", () => {
 			console.log(
 				`Firefox ${cachedPdf ? "cached" : "live"} MUNI PDF fetch, text mapping, highlighting, and original-tab preservation passed.`,
 			)
+			passedChecks.pdf = true
 		},
 		probeTimeout,
 	)
@@ -738,6 +759,27 @@ describe("firefox product probe", () => {
 	it(
 		"writes Firefox evidence and opens a local PDF from a user-selected file when PDF_LOCAL=1",
 		async () => {
+			const passed: Array<string> = []
+			if (passedChecks.noVoiceSetup) passed.push("no-voice state hides unusable controls")
+			if (passedChecks.readerContract) passed.push("live installation recovers a stale preference")
+			if (passedChecks.iframeStorage) passed.push("extension-owned storage despite unavailable iframe storage")
+			if (passedChecks.download) passed.push("explicit download", "integrity", "model storage")
+			if (passedChecks.czechReading)
+				passed.push("local speech", "Czech word highlighting", "keyboard Play reads only the current selection")
+			if (passedChecks.volumeSpeed)
+				passed.push(
+					"volume output gain, mute, persistence, no synthesis restart, and keyboard dismissal",
+					"floating speed and volume panels leave bar height unchanged",
+				)
+			if (passedChecks.recovery) passed.push("Play and background context-menu commands recover from playback failure")
+			if (passedChecks.pdf) passed.push("PDF close and context-menu restart without Tab.url, with a new session")
+			if (passedChecks.recovery)
+				passed.push("selection completion followed by Play continuation into the following text")
+			if (passedChecks.pauseCloseDelete) passed.push("pause", "close", "delete")
+			if (passedChecks.pdf)
+				passed.push(
+					`${cachedPdf ? "cached" : "live"} MUNI PDF fetch/render/highlight/audio with explicit test-origin grant`,
+				)
 			await Bun.write(
 				`${root}/.cache/evidence/firefox-product.json`,
 				JSON.stringify(
@@ -747,28 +789,9 @@ describe("firefox product probe", () => {
 						voice: "cs_CZ-jirka-medium",
 						performance: { cold, caveat: "Development VM with virtual audio, not target-hardware latency acceptance." },
 						virtualAudio: Boolean(Bun.env.PULSE_SERVER),
-						pdf: pdfResult,
-						pdfSelection: pdfSelectionResult,
-						passed: [
-							"no-voice state hides unusable controls",
-							"live installation recovers a stale preference",
-							"extension-owned storage despite unavailable iframe storage",
-							"explicit download",
-							"integrity",
-							"model storage",
-							"local speech",
-							"Czech word highlighting",
-							"keyboard Play reads only the current selection",
-							"volume output gain, mute, persistence, no synthesis restart, and keyboard dismissal",
-							"floating speed and volume panels leave bar height unchanged",
-							"Play and background context-menu commands recover from playback failure",
-							"PDF close and context-menu restart without Tab.url, with a new session",
-							"selection completion followed by Play continuation into the following text",
-							"pause",
-							"close",
-							"delete",
-							`${cachedPdf ? "cached" : "live"} MUNI PDF fetch/render/highlight/audio with explicit test-origin grant`,
-						],
+						...(pdfResult !== undefined && { pdf: pdfResult }),
+						...(pdfSelectionResult !== undefined && { pdfSelection: pdfSelectionResult }),
+						passed,
 						limitations: [
 							"Scripted entry with localhost and MUNI test-origin grants; native activeTab/context menu and permission dialog not tested",
 							"Virtual audio sink; not a physical device performance or quality test",

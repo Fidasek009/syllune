@@ -37,7 +37,7 @@ async function requireBuild(browserName: "chrome") {
 }
 
 test.use({
-	instrumentExtension: {
+	prepareExtensionDir: {
 		install: async (extensionDir: string) => {
 			await observePlayerAudio(extensionDir)
 			await observeContextMenu(extensionDir)
@@ -410,6 +410,7 @@ test.describe("chrome product probe", () => {
 	let mdCaptureMs = 0
 	let mdPlayerFrameForDeletion!: Frame
 	const contexts: Array<{ id: number; origin: string; auxData?: { isDefault?: boolean } }> = []
+	const extensionExceptions: Array<string> = []
 
 	const findPlayerFrame = (page: Page): Frame | undefined =>
 		page.frames().find((frame) => frame.url().startsWith(`chrome-extension://${extensionIdValue}/player.html`))
@@ -438,7 +439,11 @@ test.describe("chrome product probe", () => {
 	}
 
 	const logExceptions = (page: Page) =>
-		page.on("pageerror", (error) => console.log("Browser exception:", (error.stack ?? String(error)).slice(0, 1000)))
+		page.on("pageerror", (error) => {
+			const text = `${error.message}\n${error.stack ?? String(error)}`
+			console.log("Browser exception:", text.slice(0, 1000))
+			if (text.includes("chrome-extension://")) extensionExceptions.push(text)
+		})
 
 	test.beforeAll(async ({ extensionContext, extensionPage, extensionId }) => {
 		test.setTimeout(probeTimeout)
@@ -507,6 +512,7 @@ test.describe("chrome product probe", () => {
 
 	test.afterAll(async () => {
 		if (server) await server.stop(true)
+		expect(extensionExceptions, `Browser exceptions: ${extensionExceptions.join("; ")}`).toEqual([])
 	})
 
 	test("shows the no-voice setup in dark and narrow layouts", async () => {

@@ -147,6 +147,7 @@ let hostUrl = ""
 let fixtureServer: ReturnType<typeof Bun.serve> | undefined
 let initialTargetId = ""
 let reopenedTargetId = ""
+const extensionExceptions: Array<string> = []
 
 // Playwright does not surface the offscreen document as a Page, so its target identity comes from this CDP session.
 async function hostTarget() {
@@ -174,7 +175,7 @@ async function waitForHostTarget() {
 }
 
 test.use({
-	instrumentExtension: {
+	prepareExtensionDir: {
 		install: async (extension: string) => {
 			const fixtureModel = withSpeech ? instrumentModel(await Bun.file(fixture).arrayBuffer()) : undefined
 			fixtureServer = fixtureModel
@@ -236,6 +237,10 @@ test.describe("host lifecycle", () => {
 		resolvedExtensionId = extensionId
 		hostUrl = `chrome-extension://${resolvedExtensionId}/inference.html`
 		page = extensionPage
+		page.on("pageerror", (error) => {
+			const text = `${error.message}\n${error.stack ?? String(error)}`
+			if (text.includes("chrome-extension://")) extensionExceptions.push(text)
+		})
 		page.setDefaultTimeout(30_000)
 		page.setDefaultNavigationTimeout(30_000)
 		cdp = await extensionContext.newCDPSession(page)
@@ -243,6 +248,7 @@ test.describe("host lifecycle", () => {
 
 	test.afterAll(async () => {
 		await fixtureServer?.stop(true)
+		expect(extensionExceptions, `Browser exceptions: ${extensionExceptions.join("; ")}`).toEqual([])
 	})
 
 	test("preparation creates the offscreen speech host and a client port connects", async () => {
@@ -256,39 +262,38 @@ test.describe("host lifecycle", () => {
 		await page.evaluate(connectHostClient)
 	})
 
-	if (withSpeech) {
-		test("actual offscreen synthesis succeeds and broker-owned GPU policy persists", async () => {
-			test.setTimeout(300_000)
-			expect(fixtureServer, "Speech fixture server was not created").toBeDefined()
-			if (!fixtureServer) throw new Error("Speech fixture server was not created")
-			const server = fixtureServer
-			const sourceHash = new Bun.CryptoHasher("sha256").update(await Bun.file(fixture).arrayBuffer()).digest("hex")
-			const parsedConfig: unknown = await Bun.file(`${fixture}.json`).json()
-			validateConfig(parsedConfig)
-			const config = parsedConfig
-			// The fixture speech RPCs carry their own 90s deadlines, beyond the page default timeout.
-			page.setDefaultTimeout(240_000)
-			await page.evaluate(installFixtureVoice, { sourceHash, modelUrl: server.url.href, config })
-			const speech = await page.evaluate(speakThroughFixtureHost)
-			page.setDefaultTimeout(30_000)
-			await page.evaluate(() => (window as HostFixtureWindow).chrome.storage.session.remove("speechGpuFailed"))
-			const policy: { storageUnavailable: boolean; before: boolean; after: boolean } = await page.evaluate(() =>
-				(window as HostFixtureWindow).chrome.runtime.sendMessage({ type: "probe-offscreen-policy" }),
-			)
-			expect(
-				speech.ok && speech.samples > 0 && speech.words > 0,
-				`Actual offscreen speech failed: ${JSON.stringify({ speech, policy })}`,
-			).toBe(true)
-			expect(
-				policy.storageUnavailable && policy.before && !policy.after,
-				`Offscreen policy persistence failed: ${JSON.stringify(policy)}`,
-			).toBe(true)
-			console.log(
-				"Actual English offscreen load/synthesis and broker-owned GPU policy passed:",
-				JSON.stringify({ speech, policy }),
-			)
-		})
-	}
+	test("actual offscreen synthesis succeeds and broker-owned GPU policy persists", async () => {
+		test.skip(!withSpeech, "Actual synthesis only with HOST_LIFECYCLE_SPEECH=1")
+		test.setTimeout(300_000)
+		expect(fixtureServer, "Speech fixture server was not created").toBeDefined()
+		if (!fixtureServer) throw new Error("Speech fixture server was not created")
+		const server = fixtureServer
+		const sourceHash = new Bun.CryptoHasher("sha256").update(await Bun.file(fixture).arrayBuffer()).digest("hex")
+		const parsedConfig: unknown = await Bun.file(`${fixture}.json`).json()
+		validateConfig(parsedConfig)
+		const config = parsedConfig
+		// The fixture speech RPCs carry their own 90s deadlines, beyond the page default timeout.
+		page.setDefaultTimeout(240_000)
+		await page.evaluate(installFixtureVoice, { sourceHash, modelUrl: server.url.href, config })
+		const speech = await page.evaluate(speakThroughFixtureHost)
+		page.setDefaultTimeout(30_000)
+		await page.evaluate(() => (window as HostFixtureWindow).chrome.storage.session.remove("speechGpuFailed"))
+		const policy: { storageUnavailable: boolean; before: boolean; after: boolean } = await page.evaluate(() =>
+			(window as HostFixtureWindow).chrome.runtime.sendMessage({ type: "probe-offscreen-policy" }),
+		)
+		expect(
+			speech.ok && speech.samples > 0 && speech.words > 0,
+			`Actual offscreen speech failed: ${JSON.stringify({ speech, policy })}`,
+		).toBe(true)
+		expect(
+			policy.storageUnavailable && policy.before && !policy.after,
+			`Offscreen policy persistence failed: ${JSON.stringify(policy)}`,
+		).toBe(true)
+		console.log(
+			"Actual English offscreen load/synthesis and broker-owned GPU policy passed:",
+			JSON.stringify({ speech, policy }),
+		)
+	})
 
 	test("an open/paused client retains the host beyond its idle timeout", async () => {
 		test.setTimeout(retentionMs + leaseMs + 120_000)

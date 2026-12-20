@@ -42,7 +42,7 @@ const permissionRecovery = "Verified separately without a host grant"
 const root = projectRoot
 
 test.use({
-	instrumentExtension: {
+	prepareExtensionDir: {
 		install: async (extensionDir: string) => {
 			await observeContextMenu(extensionDir)
 			await observePdfIndexing(extensionDir)
@@ -113,6 +113,7 @@ let distant: DistantResult | undefined
 let selection: unknown
 let speech: unknown
 const indexingChecks: Array<unknown> = []
+const extensionExceptions: Array<string> = []
 
 const waitForPdf = <T>(read: () => Promise<T>, accept: (value: T) => boolean) => waitFor(read, accept, 90)
 
@@ -244,8 +245,12 @@ test.describe.configure({ mode: "serial" })
 test.describe("PDF probe", () => {
 	test.beforeAll(async ({ extensionPage, extensionId }) => {
 		test.setTimeout(suiteTimeout)
+		extensionPage.on("pageerror", (error) => {
+			const text = `${error.message}\n${error.stack ?? String(error)}`
+			if (text.includes("chrome-extension://")) extensionExceptions.push(text)
+		})
 		if (!accessOnly && Bun.env.PDF_SKIP_ACCESS_CHECK !== "1") {
-			const child = Bun.spawn(["bunx", "playwright", "test", "e2e/pdf.spec.ts"], {
+			const child = Bun.spawn(["bun", "--bun", "run", "playwright", "test", "e2e/pdf.spec.ts"], {
 				env: { ...(Bun.env as Record<string, string | undefined>), PDF_CHECK_ACCESS_ONLY: "1" },
 				stdout: "inherit",
 				stderr: "inherit",
@@ -299,6 +304,7 @@ test.describe("PDF probe", () => {
 	test.afterAll(async () => {
 		if (server) await server.stop(true)
 		server = undefined
+		expect(extensionExceptions, `Browser exceptions: ${extensionExceptions.join("; ")}`).toEqual([])
 	})
 
 	if (accessOnly) {
@@ -341,20 +347,27 @@ test.describe("PDF probe", () => {
 			expect(ready.status).toBe("")
 		})
 
-		test("benchmark PDF text, page count, and highlight mapping", async ({ extensionPage }) => {
+		test("Clean Code benchmark PDF text, page count, and highlight mapping", async ({ extensionPage }) => {
+			test.skip(
+				!bookBenchmark,
+				"Clean Code benchmark only; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1 for the thesis fixture",
+			)
 			test.setTimeout(suiteTimeout)
-			result = bookBenchmark
-				? await extensionPage.evaluate<CleanCodePdfResult>(checkCleanCodePdfInBrowser)
-				: await extensionPage.evaluate<Awaited<ReturnType<typeof inspectPdf>>, string>(
-						inspectPdf,
-						"Virtual Research Environment",
-					)
+			result = await extensionPage.evaluate<CleanCodePdfResult>(checkCleanCodePdfInBrowser)
+		})
+
+		test("thesis benchmark PDF text, page count, and highlight mapping", async ({ extensionPage }) => {
+			test.skip(bookBenchmark, "Thesis benchmark only; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			result = await extensionPage.evaluate<Awaited<ReturnType<typeof inspectPdf>>, string>(
+				inspectPdf,
+				"Virtual Research Environment",
+			)
 			if (
-				!bookBenchmark &&
-				(result.pages !== 60 ||
-					!("content" in result && result.content) ||
-					result.characters < 50_000 ||
-					result.highlighted !== "Virtual Research Environment")
+				result.pages !== 60 ||
+				!("content" in result && result.content) ||
+				result.characters < 50_000 ||
+				result.highlighted !== "Virtual Research Environment"
 			)
 				throw new Error(`PDF benchmark failed: ${JSON.stringify(result)}`)
 		})
@@ -370,47 +383,49 @@ test.describe("PDF probe", () => {
 			await extensionPage.screenshot({ path: `${root}/.cache/product-probe/pdf-reading.png`, fullPage: false })
 		})
 
-		if (!bookBenchmark) {
-			test("distant-page PDF text maps lazily", async ({ extensionPage }) => {
-				test.setTimeout(suiteTimeout)
-				distant = await extensionPage.evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>, string>(
-					inspectDistantPdf,
-					"Bibliography",
-				)
-				if (distant && (distant.highlighted !== "Bibliography" || distant.scroll < 1000 || distant.textPages >= 60))
-					throw new Error(`Lazy PDF mapping failed: ${JSON.stringify(distant)}`)
-			})
+		test("thesis distant-page PDF text maps lazily", async ({ extensionPage }) => {
+			test.skip(bookBenchmark, "Thesis-only regression; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			distant = await extensionPage.evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>, string>(
+				inspectDistantPdf,
+				"Bibliography",
+			)
+			if (distant && (distant.highlighted !== "Bibliography" || distant.scroll < 1000 || distant.textPages >= 60))
+				throw new Error(`Lazy PDF mapping failed: ${JSON.stringify(distant)}`)
+		})
 
-			test("PDF selection regressions", async ({ extensionPage }) => {
-				test.setTimeout(suiteTimeout)
-				console.log("PDF selection regressions starting.")
-				selection = await extensionPage.evaluate(checkPdfSelectionInBrowser)
-				console.log("PDF selection regressions complete.")
-			})
+		test("thesis PDF selection regressions", async ({ extensionPage }) => {
+			test.skip(bookBenchmark, "Thesis-only regression; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			console.log("PDF selection regressions starting.")
+			selection = await extensionPage.evaluate(checkPdfSelectionInBrowser)
+			console.log("PDF selection regressions complete.")
+		})
 
-			test("PDF indexing holds selection scope: missing selection", async ({ extensionPage }) => {
-				test.setTimeout(suiteTimeout)
-				indexingChecks.push(await runIndexingScenario(extensionPage, "missing"))
-			})
+		test("thesis PDF indexing holds selection scope: missing selection", async ({ extensionPage }) => {
+			test.skip(bookBenchmark, "Thesis-only regression; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			indexingChecks.push(await runIndexingScenario(extensionPage, "missing"))
+		})
 
-			test("PDF indexing holds selection scope: selection during indexing", async ({ extensionPage }) => {
-				test.setTimeout(suiteTimeout)
-				indexingChecks.push(await runIndexingScenario(extensionPage, "selection"))
-			})
-		}
+		test("thesis PDF indexing holds selection scope: selection during indexing", async ({ extensionPage }) => {
+			test.skip(bookBenchmark, "Thesis-only regression; set PDF_BENCHMARK=thesis or PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			indexingChecks.push(await runIndexingScenario(extensionPage, "selection"))
+		})
 
-		if (speechCheck) {
-			test("cross-page PDF speech synthesizes and provisions the voice", async ({ extensionPage }) => {
-				test.setTimeout(suiteTimeout)
-				await returnToReader(extensionPage)
-				speech = await extensionPage.evaluate(checkPdfSpeechInBrowser, serverUrl)
-				console.log("Cross-page neural speech:", JSON.stringify(speech))
-				await extensionPage.evaluate(provisionPdfVoice, serverUrl)
-				articleChecksElapsedMs = performance.now() - started
-			})
-		}
+		test("cross-page PDF speech synthesizes and provisions the voice", async ({ extensionPage }) => {
+			test.skip(!speechCheck, "Cross-page speech only with PDF_CHECK_SPEECH=1")
+			test.setTimeout(suiteTimeout)
+			await returnToReader(extensionPage)
+			speech = await extensionPage.evaluate(checkPdfSpeechInBrowser, serverUrl)
+			console.log("Cross-page neural speech:", JSON.stringify(speech))
+			await extensionPage.evaluate(provisionPdfVoice, serverUrl)
+			articleChecksElapsedMs = performance.now() - started
+		})
 
 		test("PDF evidence record is written", async ({ extensionContext, extensionPage }) => {
+			test.skip(!result, "Benchmark PDF tests did not produce a result")
 			test.setTimeout(suiteTimeout)
 			if (!returnedToReader) {
 				await returnToReader(extensionPage)
@@ -454,49 +469,49 @@ test.describe("PDF probe", () => {
 			expect(await Bun.file(evidencePath).exists()).toBe(true)
 		})
 
-		if (Bun.env.PDF_LOCAL === "1") {
-			test("local PDF opens directly or through the file picker", async ({ extensionPage, extensionId }) => {
-				test.setTimeout(suiteTimeout)
-				if (!result) throw new Error("The PDF benchmark result is unavailable")
-				const benchmarkResult = result
-				await extensionPage.goto(
-					`chrome-extension://${extensionId}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(pdfPath).href)}`,
+		test("local PDF opens directly or through the file picker", async ({ extensionPage, extensionId }) => {
+			test.skip(Bun.env.PDF_LOCAL !== "1", "Local PDF only with PDF_LOCAL=1")
+			test.skip(!result, "Benchmark PDF tests did not produce a result")
+			test.setTimeout(suiteTimeout)
+			if (!result) throw new Error("The PDF benchmark result is unavailable")
+			const benchmarkResult = result
+			await extensionPage.goto(
+				`chrome-extension://${extensionId}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(pdfPath).href)}`,
+			)
+			if (Bun.env.PDF_DIRECT_LOCAL !== "1") {
+				const recovery = await waitForPdf(
+					() => extensionPage.evaluate(pdfLocalRecovery),
+					(value) => value !== "",
 				)
-				if (Bun.env.PDF_DIRECT_LOCAL !== "1") {
-					const recovery = await waitForPdf(
-						() => extensionPage.evaluate(pdfLocalRecovery),
-						(value) => value !== "",
+				if (recovery === "choose") {
+					// "Choose PDF" clicks the hidden input, so Playwright intercepts its file chooser.
+					const chooser = extensionPage.waitForEvent("filechooser")
+					await extensionPage.evaluate(clickPdfLocalRecoveryButton)
+					await (await chooser).setFiles(pdfPath)
+				} else if (recovery === "instead") {
+					// "Choose PDF instead" only creates the input; no chooser opens until it is clicked.
+					await extensionPage.evaluate(clickPdfLocalRecoveryButton)
+					await extensionPage.waitForFunction(
+						() => !!document.querySelector("#status input[type=file]"),
+						undefined,
+						pdfWait,
 					)
-					if (recovery === "choose") {
-						// "Choose PDF" clicks the hidden input, so Playwright intercepts its file chooser.
-						const chooser = extensionPage.waitForEvent("filechooser")
-						await extensionPage.evaluate(clickPdfLocalRecoveryButton)
-						await (await chooser).setFiles(pdfPath)
-					} else if (recovery === "instead") {
-						// "Choose PDF instead" only creates the input; no chooser opens until it is clicked.
-						await extensionPage.evaluate(clickPdfLocalRecoveryButton)
-						await extensionPage.waitForFunction(
-							() => !!document.querySelector("#status input[type=file]"),
-							undefined,
-							pdfWait,
-						)
-						await extensionPage.setInputFiles("#status input[type=file]", pdfPath)
-					}
+					await extensionPage.setInputFiles("#status input[type=file]", pdfPath)
 				}
-				await extensionPage.waitForFunction(
-					({ pages }: { pages: number }) =>
-						document.querySelector("#status")?.textContent === "" &&
-						document.querySelectorAll(".pdf-page").length === pages &&
-						!!document.querySelector("iframe"),
-					{ pages: benchmarkResult.pages },
-					pdfWait,
-				)
-				console.log(
-					Bun.env.PDF_DIRECT_LOCAL === "1"
-						? "Local PDF opened directly without a file chooser."
-						: "Local PDF fallback opened from a user-selected File or a direct grant.",
-				)
-			})
-		}
+			}
+			await extensionPage.waitForFunction(
+				({ pages }: { pages: number }) =>
+					document.querySelector("#status")?.textContent === "" &&
+					document.querySelectorAll(".pdf-page").length === pages &&
+					!!document.querySelector("iframe"),
+				{ pages: benchmarkResult.pages },
+				pdfWait,
+			)
+			console.log(
+				Bun.env.PDF_DIRECT_LOCAL === "1"
+					? "Local PDF opened directly without a file chooser."
+					: "Local PDF fallback opened from a user-selected File or a direct grant.",
+			)
+		})
 	}
 })
