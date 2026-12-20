@@ -6,7 +6,7 @@ People use these recordings for playback only. People do not use these recording
 
 ## Production
 
-`package.json` defines three scripts. `scripts/generate-voice-previews.ts` and `scripts/package-voice-previews.ts` implement those scripts. Run the first two commands after you build Chrome.
+`package.json` defines three scripts. `tools/previews/generate-voice-previews.ts` and `tools/previews/package-voice-previews.ts` implement those commands. Run the first two commands after you build Chrome.
 
 ```sh
 bun run previews:plan
