@@ -78,7 +78,7 @@ jobs:
           else
             version="${RELEASE_VERSION:-0.0.0}"
           fi
-          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+          if ! grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$version"; then
             echo "Expected stable semantic version X.Y.Z, received $version"
             exit 1
           fi
@@ -156,7 +156,7 @@ jobs:
           else
             version="${RELEASE_VERSION:-0.0.0}"
           fi
-          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+          if ! grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$version"; then
             echo "Expected stable semantic version X.Y.Z, received $version"
             exit 1
           fi

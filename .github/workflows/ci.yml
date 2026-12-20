@@ -83,7 +83,7 @@ jobs:
           else
             version="${RELEASE_VERSION:-0.0.0}"
           fi
-          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+          if ! grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$version"; then
             echo "Expected stable semantic version X.Y.Z, received $version"
             exit 1
           fi
@@ -172,6 +172,12 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bunx playwright install chromium
       - run: bun run build
+      - run: bun run build:firefox
+      # pdf.spec.ts pins the benchmark bytes by SHA-256 and rejects any other file.
+      - name: Provision the benchmark PDF
+        run: |
+          mkdir -p .cache/benchmarks
+          curl -fsSL -o .cache/benchmarks/clean-code.pdf https://www.lkhibra.ma/books/clean-code.pdf
       - run: bun run test:e2e
 
   complete:
