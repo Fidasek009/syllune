@@ -66,66 +66,7 @@ jobs:
         run: bun test tests/package-manifest.test.ts
       - name: Rebuild reviewer sources and compare every packaged file
         if: matrix.browser == 'firefox'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Read version from build environment"
-          if test "${GITHUB_REF_TYPE:-}" = "tag"; then
-            case "${GITHUB_REF_NAME:-}" in
-              v*) ;;
-              *) echo "Release tags must use vX.Y.Z"; exit 1 ;;
-            esac
-            version="${GITHUB_REF_NAME#v}"
-            if test -n "${RELEASE_VERSION:-}" && test "$RELEASE_VERSION" != "$version"; then
-              echo "Build version contradicts release tag"
-              exit 1
-            fi
-          else
-            version="${RELEASE_VERSION:-0.0.0}"
-          fi
-          if ! grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$version"; then
-            echo "Expected stable semantic version X.Y.Z, received $version"
-            exit 1
-          fi
-          original="$PWD/.output/read-aloud-$version-firefox.zip"
-          sources="$PWD/.output/read-aloud-$version-sources.zip"
-          temp="$(mktemp -d "${TMPDIR:-/tmp}/read-aloud-review-XXXXXX")"
-          trap 'rm -rf "$temp"' EXIT
-          source="$temp/source"
-          extracted="$temp/original"
-          echo "Extract reviewer sources and original package"
-          mkdir -p "$source" "$extracted"
-          unzip -q "$sources" -d "$source"
-          unzip -q "$original" -d "$extracted"
-          echo "Read version and Firefox identity from original manifest"
-          manifest_version="$(unzip -p "$original" manifest.json | bun -e 'const manifest = JSON.parse(await new Response(Bun.stdin.stream()).text()); console.log(manifest.version)')"
-          firefox_id="$(unzip -p "$original" manifest.json | bun -e 'const manifest = JSON.parse(await new Response(Bun.stdin.stream()).text()); console.log(manifest.browser_specific_settings.gecko.id)')"
-          echo "Rebuild Firefox package from extracted sources"
-          (
-            cd "$source"
-            env -u GITHUB_REF_TYPE -u GITHUB_REF_NAME RELEASE_VERSION="$manifest_version" BUN_INSTALL_CACHE_DIR="$temp/bun-cache" FIREFOX_EXTENSION_ID="$firefox_id" bun install --frozen-lockfile
-            env -u GITHUB_REF_TYPE -u GITHUB_REF_NAME RELEASE_VERSION="$manifest_version" BUN_INSTALL_CACHE_DIR="$temp/bun-cache" FIREFOX_EXTENSION_ID="$firefox_id" bun run zip:firefox
-          )
-          rebuilt="$source/.output/firefox-mv3"
-          echo "Compare rebuilt files with original packaged files"
-          (cd "$extracted" && find . -type f -print | sed 's|^\./||' | LC_ALL=C sort) > "$temp/expected.txt"
-          (cd "$rebuilt" && find . -type f -print | sed 's|^\./||' | LC_ALL=C sort) > "$temp/actual.txt"
-          diff -u "$temp/expected.txt" "$temp/actual.txt"
-          differences=()
-          while IFS= read -r file; do
-            left="$(sha256sum "$extracted/$file" | cut -d ' ' -f 1)"
-            right="$(sha256sum "$rebuilt/$file" | cut -d ' ' -f 1)"
-            if test "$left" != "$right"; then
-              differences+=("$file")
-            fi
-          done < "$temp/expected.txt"
-          if test "${#differences[@]}" -gt 0; then
-            echo "Reviewer rebuild bytes differ: ${differences[*]}"
-            exit 1
-          fi
-          count="$(wc -l < "$temp/expected.txt")"
-          count="$(printf '%s' "$count" | tr -d ' ')"
-          echo "Reviewer rebuild matches all $count packaged files byte-for-byte (ZIP metadata excluded)."
+        run: bun tools/release/check-source-rebuild.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: extension-${{ matrix.browser }}
@@ -170,7 +111,7 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install chromium
+      - run: bun --bun run playwright install chromium
       - run: bun run build
       - run: bun run build:firefox
       # pdf.spec.ts pins the benchmark bytes by SHA-256 and rejects any other file.

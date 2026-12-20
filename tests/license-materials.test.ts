@@ -58,6 +58,56 @@ test("missing LICENSE fails the materials check", async () => {
 	})
 })
 
+// CI and release workflows run this test file as the license gate before any store submission.
+test("standalone live publishers reject missing license materials before invoking publishing tools", async () => {
+	await withMaterials(async (directory) => {
+		await Bun.file(join(directory, "LICENSE")).delete()
+		const repoRoot = join(import.meta.dirname, "..")
+		const cases = [
+			{
+				name: "submit-chrome",
+				script: join(repoRoot, "tools/publish/submit-chrome.ts"),
+				args: [] as Array<string>,
+				env: { BUILD_VERSION: "0.1.0", DRY_RUN: "false" },
+			},
+			{
+				name: "github-release",
+				script: join(repoRoot, "tools/release/github-release.ts"),
+				args: [] as Array<string>,
+				env: { RELEASE_TAG: "v0.1.0" },
+			},
+			{
+				name: "firefox-publishing",
+				script: join(repoRoot, "tools/publish/firefox-publishing.ts"),
+				args: ["--publish", join(directory, "amo-metadata.json")],
+				env: {
+					FIREFOX_EXTENSION_ID: "read-aloud@example.invalid",
+					FIREFOX_JWT_ISSUER: "issuer",
+					FIREFOX_JWT_SECRET: "secret",
+				},
+			},
+		]
+		for (const { script, args, env: extra } of cases) {
+			const env: Record<string, string> = {}
+			for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value
+			delete env.RELEASE_VERSION
+			env.GITHUB_REF_TYPE = "tag"
+			env.GITHUB_REF_NAME = "v0.1.0"
+			Object.assign(env, extra)
+			const child = Bun.spawn([process.execPath, script, ...args], {
+				cwd: directory,
+				env,
+				stdout: "pipe",
+				stderr: "pipe",
+			})
+			const stderr = await new Response(child.stderr).text()
+			expect(await child.exited).not.toBe(0)
+			expect(stderr).toContain("License/source materials check failed")
+			expect(stderr).toContain("LICENSE")
+		}
+	})
+})
+
 test("missing supplier build recipes fail the materials check", async () => {
 	await withMaterials(async (directory) => {
 		const sources = (await Bun.file(join(directory, "vendor/source/remote-sources.json")).json()) as RemoteSources

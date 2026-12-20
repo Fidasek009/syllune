@@ -30,6 +30,10 @@ export function buildVersion(env: Record<string, string | undefined> = process.e
 	return version
 }
 
+export function resolveBuildVersion(env: Record<string, string | undefined> = process.env): string {
+	return buildVersion(env)
+}
+
 export function validateRelease(tag: string, previousTags: Array<string>): string {
 	const version = versionFromTag(tag)
 	const current = parseVersion(version, true)
@@ -52,16 +56,20 @@ export function validateRelease(tag: string, previousTags: Array<string>): strin
 }
 
 if (import.meta.main) {
-	const version = buildVersion()
-	if (process.argv[2] === "--release") {
-		const tag = process.env.GITHUB_REF_NAME ?? ""
-		const tags = await Bun.$`git tag --list`.text()
-		validateRelease(tag, tags.trim().split("\n"))
-		const branch = process.env.DEFAULT_BRANCH
-		if (!branch) throw new Error("DEFAULT_BRANCH is required")
-		await Bun.$`git merge-base --is-ancestor HEAD ${`origin/${branch}`}`.quiet()
+	if (process.argv[2] === "--print") {
+		console.log(resolveBuildVersion())
+	} else {
+		const version = buildVersion()
+		if (process.argv[2] === "--release") {
+			const tag = process.env.GITHUB_REF_NAME ?? ""
+			const tags = await Bun.$`git tag --list`.text()
+			validateRelease(tag, tags.trim().split("\n"))
+			const branch = process.env.DEFAULT_BRANCH
+			if (!branch) throw new Error("DEFAULT_BRANCH is required")
+			await Bun.$`git merge-base --is-ancestor HEAD ${`origin/${branch}`}`.quiet()
+		}
+		console.log(
+			`Validated ${process.env.GITHUB_REF_TYPE === "tag" ? "tag-derived release" : "development"} version ${version}`,
+		)
 	}
-	console.log(
-		`Validated ${process.env.GITHUB_REF_TYPE === "tag" ? "tag-derived release" : "development"} version ${version}`,
-	)
 }

@@ -2,8 +2,11 @@ import { firefoxMetadata } from "@@/tools/publish/firefox-metadata"
 import {
 	type AmoFetch,
 	assertAmoCredentials,
+	assertFirefoxPackage,
 	attachListingAssets,
 	createAmoRequester,
+	getExistingAddon,
+	publishFirefox,
 	uploadExactFirefoxPackage,
 } from "@@/tools/publish/firefox-publishing"
 import { expect, test } from "bun:test"
@@ -358,4 +361,191 @@ test("exact Firefox upload sends the CI ZIP bytes unchanged", async () => {
 		globalThis.fetch = originalFetch
 		await rm(root, { recursive: true, force: true })
 	}
+})
+
+async function writeFirefoxZip(root: string, id: string) {
+	await Bun.write(
+		join(root, "manifest.json"),
+		JSON.stringify({
+			manifest_version: 3,
+			version: "0.1.0",
+			browser_specific_settings: { gecko: { id } },
+		}),
+	)
+	await Bun.$`zip -q read-aloud-0.1.0-firefox.zip manifest.json`.cwd(root).quiet()
+	return join(root, "read-aloud-0.1.0-firefox.zip")
+}
+
+test("Firefox package check rejects a wrong permanent ID and missing sources without network calls", async () => {
+	const root = await mkdtemp(join(tmpdir(), "firefox-package-check-test-"))
+	const originalFetch = globalThis.fetch
+	let fetchCalls = 0
+	const failingFetch: AmoFetch = async () => {
+		fetchCalls++
+		return new Response("unexpected network call", { status: 500 })
+	}
+	globalThis.fetch = failingFetch as typeof fetch
+	try {
+		const sourcesPath = join(root, "read-aloud-0.1.0-sources.zip")
+		await Bun.write(sourcesPath, "reviewer source bytes")
+		const wrongIdZip = await writeFirefoxZip(root, "other@example.invalid")
+		await expect(assertFirefoxPackage(wrongIdZip, sourcesPath, "0.1.0", attachExtensionId)).rejects.toThrow(
+			"does not match",
+		)
+		const validZip = await writeFirefoxZip(root, attachExtensionId)
+		await expect(
+			assertFirefoxPackage(validZip, join(root, "missing-sources.zip"), "0.1.0", attachExtensionId),
+		).rejects.toThrow("Firefox reviewer sources are missing")
+		expect(fetchCalls).toBe(0)
+	} finally {
+		globalThis.fetch = originalFetch
+		await rm(root, { recursive: true, force: true })
+	}
+})
+
+const addonRequest = (body: unknown) => async () => Response.json(body)
+
+test("existing add-on lookup rejects wrong GUID and missing channel, and maps 404 to undefined", async () => {
+	await expect(
+		getExistingAddon(
+			addonRequest({ guid: "other@example.invalid", channels: ["listed"], previews: [] }),
+			attachExtensionId,
+		),
+	).rejects.toThrow("AMO ID mismatch")
+	await expect(
+		getExistingAddon(addonRequest({ guid: attachExtensionId, previews: [] }), attachExtensionId),
+	).rejects.toThrow("AMO ID mismatch")
+	await expect(
+		getExistingAddon(async () => new Response("{}", { status: 404 }), attachExtensionId),
+	).resolves.toBeUndefined()
+})
+
+test("exact Firefox upload rejects invalid packages before any version PUT", async () => {
+	const root = await mkdtemp(join(tmpdir(), "firefox-upload-invalid-test-"))
+	const originalFetch = globalThis.fetch
+	try {
+		const zipPath = await writeFirefoxZip(root, attachExtensionId)
+		const sourcesPath = join(root, "read-aloud-0.1.0-sources.zip")
+		await Bun.write(sourcesPath, "reviewer source bytes")
+		let putCalls = 0
+		const mockFetch: AmoFetch = async (input, init) => {
+			const url = requestUrl(input)
+			const path = decodeURIComponent(url.pathname.replace("/api/v5/", ""))
+			const method = init?.method ?? "GET"
+			if (path === "addons/upload/" && method === "POST") return Response.json({ uuid: "test-upload" }, { status: 201 })
+			if (path === "addons/upload/test-upload/")
+				return Response.json({
+					uuid: "test-upload",
+					processed: true,
+					valid: false,
+					validation: { errors: [{ message: "invalid" }] },
+				})
+			if (path === `addons/addon/${attachExtensionId}/` && method === "PUT") putCalls++
+			return new Response(`unexpected ${method} ${path}`, { status: 500 })
+		}
+		globalThis.fetch = mockFetch as typeof fetch
+		await expect(
+			uploadExactFirefoxPackage({
+				extensionId: attachExtensionId,
+				issuer: credentials.issuer,
+				secret: credentials.secret,
+				zipPath,
+				sourcesPath,
+				metadata: { name: { "en-US": "Syllune" }, version: { compatibility: ["firefox"] } },
+			}),
+		).rejects.toThrow()
+		expect(putCalls).toBe(0)
+	} finally {
+		globalThis.fetch = originalFetch
+		await rm(root, { recursive: true, force: true })
+	}
+})
+
+test("publishFirefox completes against a local AMO mock server", async () => {
+	await withFixture(async (root) => {
+		const privacyPolicy = "test privacy policy"
+		await Bun.write(join(root, "PRIVACY.md"), privacyPolicy)
+		for (const name of ["icon-128.png", "voices-english.png", "voices-czech.png"])
+			await Bun.write(join(root, "store/assets", name), `${name} bytes`)
+		const zipPath = await writeFirefoxZip(root, attachExtensionId)
+		await Bun.write(join(root, ".output/read-aloud-0.1.0-firefox.zip"), Bun.file(zipPath))
+		await Bun.write(join(root, ".output/read-aloud-0.1.0-sources.zip"), "reviewer source bytes")
+		const requests: Array<string> = []
+		const addon = {
+			guid: attachExtensionId,
+			channels: ["listed"],
+			icon_url: "https://addons.mozilla.org/static/img/addon_icons/icon.png",
+			previews: [
+				{ id: 11, position: 1, caption: { "en-US": englishCaption } },
+				{ id: 12, position: 2, caption: { "en-US": czechCaption } },
+			],
+		}
+		const server = Bun.serve({
+			port: 0,
+			async fetch(req) {
+				const url = new URL(req.url)
+				const path = decodeURIComponent(url.pathname.replace("/api/v5/", ""))
+				const method = req.method
+				requests.push(`${method} ${path}`)
+				if (path === "accounts/profile/") return Response.json(validProfile)
+				if (path === "addons/upload/" && method === "POST") {
+					await req.formData().catch(() => undefined)
+					return Response.json({ uuid: "test-upload" }, { status: 201 })
+				}
+				if (path === "addons/upload/test-upload/")
+					return Response.json({ uuid: "test-upload", processed: true, valid: true, validation: {} })
+				if (
+					path === `addons/addon/${attachExtensionId}/` &&
+					method === "GET" &&
+					url.search.includes("show_source=true")
+				)
+					return Response.json(addon)
+				if (path === `addons/addon/${attachExtensionId}/` && method === "GET") return Response.json(addon)
+				if (path === `addons/addon/${attachExtensionId}/` && method === "PUT") {
+					await req.json().catch(() => undefined)
+					return Response.json({
+						guid: attachExtensionId,
+						version: { id: 7, edit_url: "https://example.invalid/review" },
+					})
+				}
+				if (path === `addons/addon/${attachExtensionId}/` && method === "PATCH") {
+					await req.text().catch(() => undefined)
+					return Response.json({})
+				}
+				if (path === `addons/addon/${attachExtensionId}/versions/7/` && method === "PATCH") {
+					await req.formData().catch(() => undefined)
+					return Response.json({})
+				}
+				if (path === `${attachPath}eula_policy/` && method === "GET")
+					return Response.json({ privacy_policy: { "en-US": privacyPolicy } })
+				if (path === `${attachPath}eula_policy/` && method === "PATCH") {
+					await req.json().catch(() => undefined)
+					return Response.json({})
+				}
+				if (path === `${attachPath}previews/` && method === "POST") {
+					const form = await req.formData().catch(() => new FormData())
+					return Response.json({ id: 99, position: Number(form.get("position") ?? 1) }, { status: 201 })
+				}
+				if (path.startsWith(`${attachPath}previews/`) && method === "PATCH") return Response.json({})
+				return new Response(`unexpected ${method} ${path}`, { status: 500 })
+			},
+		})
+		try {
+			await publishFirefox(
+				{
+					version: "0.1.0",
+					extensionId: attachExtensionId,
+					issuer: credentials.issuer,
+					secret: credentials.secret,
+					root,
+				},
+				{ apiBase: `http://127.0.0.1:${server.port}/api/v5/`, pause: async () => {} },
+			)
+		} finally {
+			await server.stop(true)
+		}
+		expect(requests).toContain("POST addons/upload/")
+		expect(requests).toContain(`PUT addons/addon/${attachExtensionId}/`)
+		expect(requests).toContain(`PATCH addons/addon/${attachExtensionId}/versions/7/`)
+	})
 })
