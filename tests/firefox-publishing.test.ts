@@ -1,4 +1,4 @@
-import { publishFirefox as submitFirefox } from "@@/scripts/firefox-publishing"
+import { publishFirefox as submitFirefox } from "@@/tools/publish/firefox-publishing"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"

@@ -1,5 +1,5 @@
-import { publishRelease } from "@@/scripts/github-release"
-import { chromeSubmissionArgs } from "@@/scripts/publish-extension"
+import { publishRelease } from "@@/tools/publish/github-release"
+import { chromeSubmissionArgs } from "@@/tools/publish/publish-extension"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"

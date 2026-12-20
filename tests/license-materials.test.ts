@@ -1,4 +1,4 @@
-import { assertLicenseMaterials, inspectLicenseMaterials } from "@@/scripts/check-licenses"
+import { assertLicenseMaterials, inspectLicenseMaterials } from "@@/tools/license-materials"
 import { expect, test } from "bun:test"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -21,6 +21,7 @@ async function withMaterials(check: (directory: string) => Promise<void>) {
 
 test("license notices and pinned source materials are supplied", async () => {
 	expect(await inspectLicenseMaterials()).toEqual([])
+	await expect(assertLicenseMaterials()).resolves.toBeUndefined()
 })
 
 test("ordinary application edits need no licensing approval refresh", async () => {
@@ -55,7 +56,7 @@ test("standalone live publishers reject missing license materials before invokin
 			["publish-extension", ["firefox", "--publish"]],
 			["github-release", []],
 		] as const) {
-			const script = Bun.fileURLToPath(new URL(`../scripts/${name}.ts`, import.meta.url))
+			const script = Bun.fileURLToPath(new URL(`../tools/publish/${name}.ts`, import.meta.url))
 			const child = Bun.spawn([process.execPath, script, ...args], {
 				cwd: directory,
 				env: {

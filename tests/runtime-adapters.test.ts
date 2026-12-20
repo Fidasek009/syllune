@@ -1,4 +1,4 @@
-import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "@@/scripts/runtime-adapters"
+import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "@@/build/runtime-adapters"
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"

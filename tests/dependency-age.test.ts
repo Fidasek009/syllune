@@ -1,4 +1,4 @@
-import { MINIMUM_RELEASE_AGE_MS, releaseIsOldEnough, scanner } from "@@/scripts/dependency-age-scanner.ts"
+import { MINIMUM_RELEASE_AGE_MS, releaseIsOldEnough, scanner } from "@@/tools/dependency-age-scanner.ts"
 import { expect, spyOn, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -42,7 +42,7 @@ test("Bun invokes the local scanner on frozen installs and stops before installi
 		await Bun.write(join(directory, "package.json"), JSON.stringify({ dependencies: { "is-number": "7.0.0" } }))
 		expect((await install("--lockfile-only")).code).toBe(0)
 		const lock = await Bun.file(join(directory, "bun.lock")).text()
-		const scannerPath = new URL("../scripts/dependency-age-scanner.ts", import.meta.url).pathname
+		const scannerPath = new URL("../tools/dependency-age-scanner.ts", import.meta.url).pathname
 		// Test Bun's actual hook, not scan() directly.
 		await Bun.write(
 			join(directory, "scanner.ts"),

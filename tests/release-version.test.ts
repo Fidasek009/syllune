@@ -1,4 +1,4 @@
-import { buildVersion, parseVersion, validateRelease, versionFromTag } from "@@/scripts/release-version"
+import { buildVersion, parseVersion, validateRelease, versionFromTag } from "@@/tools/release/release-version"
 import { expect, test } from "bun:test"
 
 test("stable versions fit both browser stores", () => {
