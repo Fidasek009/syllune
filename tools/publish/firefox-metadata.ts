@@ -1,6 +1,7 @@
 import { productName } from "@/extension/brand"
 import { buildVersion, parseVersion } from "@@/tools/release/release-version"
-import { join } from "node:path"
+import { mkdir } from "node:fs/promises"
+import { dirname, join } from "node:path"
 
 function section(markdown: string, heading: string) {
 	const value = markdown.split(`## ${heading}\n`)[1]?.split("\n## ")[0]?.trim()
@@ -45,6 +46,9 @@ export async function firefoxMetadata(version: string, root = process.cwd()) {
 }
 
 if (import.meta.main) {
-	await firefoxMetadata(buildVersion())
+	const metadata = await firefoxMetadata(buildVersion())
+	const output = process.argv[2] ?? join(process.cwd(), ".output/firefox-metadata.json")
+	await mkdir(dirname(output), { recursive: true })
+	await Bun.write(output, `${JSON.stringify(metadata, null, "\t")}\n`)
 	console.log("Firefox listing, reviewer instructions and separate license terms are present.")
 }

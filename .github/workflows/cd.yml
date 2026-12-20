@@ -62,11 +62,30 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - name: Verify license materials
+        run: bun test tests/license-materials.test.ts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: extension-*
           merge-multiple: true
           path: .output
+      - name: Resolve build version
+        shell: bash
+        run: |
+          if test "$GITHUB_REF_TYPE" = tag; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="${RELEASE_VERSION:-0.0.0}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "Expected stable semantic version X.Y.Z, received $version"
+            exit 1
+          fi
+          if test "$DRY_RUN" != true && test "$version" = 0.0.0; then
+            echo "0.0.0 is a development placeholder, not a release"
+            exit 1
+          fi
+          echo "BUILD_VERSION=$version" >> "$GITHUB_ENV"
       - name: Obtain short-lived Chrome publishing token
         if: inputs.store == 'all' || inputs.store == 'chrome'
         id: chrome-auth
@@ -83,10 +102,20 @@ jobs:
         if: inputs.store == 'all' || inputs.store == 'chrome'
         env:
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
-        run: bun tools/publish/publish-extension.ts chrome --dry-run
-      - name: Authenticate Firefox without uploading
+        run: bun --bun run wxt submit --dry-run true --chrome-zip ".output/read-aloud-$BUILD_VERSION-chrome.zip" --chrome-skip-submit-review false --chrome-api-version v2 --chrome-cancel-pending false --chrome-publish-type DEFAULT_PUBLISH
+      - name: Validate Firefox package and listing metadata without uploading
         if: inputs.store == 'all' || inputs.store == 'firefox'
-        run: bun tools/publish/publish-extension.ts firefox --dry-run
+        shell: bash
+        run: |
+          set -euo pipefail
+          sources=".output/read-aloud-$BUILD_VERSION-sources.zip"
+          test -f "$sources" || { echo "Firefox reviewer sources are missing"; exit 1; }
+          firefox_zip=".output/read-aloud-$BUILD_VERSION-firefox.zip"
+          manifest_version="$(unzip -p "$firefox_zip" manifest.json | bun -e 'const manifest = JSON.parse(await new Response(Bun.stdin.stream()).text()); console.log(manifest.version)')"
+          firefox_id="$(unzip -p "$firefox_zip" manifest.json | bun -e 'const manifest = JSON.parse(await new Response(Bun.stdin.stream()).text()); console.log(manifest.browser_specific_settings.gecko.id)')"
+          test "$manifest_version" = "$BUILD_VERSION" || { echo "Firefox package version does not match the build version"; exit 1; }
+          test "$firefox_id" = "$FIREFOX_EXTENSION_ID" || { echo "Firefox package permanent ID does not match publishing configuration"; exit 1; }
+          bun tools/publish/firefox-metadata.ts
 
   publish:
     name: Publish (${{ matrix.browser }})
@@ -114,6 +143,23 @@ jobs:
         with:
           name: extension-${{ matrix.browser }}
           path: .output
+      - name: Resolve build version
+        shell: bash
+        run: |
+          if test "$GITHUB_REF_TYPE" = tag; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="${RELEASE_VERSION:-0.0.0}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "Expected stable semantic version X.Y.Z, received $version"
+            exit 1
+          fi
+          if test "$version" = 0.0.0; then
+            echo "0.0.0 is a development placeholder, not a release"
+            exit 1
+          fi
+          echo "BUILD_VERSION=$version" >> "$GITHUB_ENV"
       - name: Obtain short-lived Chrome publishing token
         if: matrix.browser == 'chrome'
         id: chrome-auth
@@ -132,11 +178,27 @@ jobs:
           CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
-        run: bun tools/publish/publish-extension.ts chrome --publish
-      - name: Create or update Firefox listing and submit reviewer sources
+        run: bun --bun run wxt submit --dry-run false --chrome-zip ".output/read-aloud-$BUILD_VERSION-chrome.zip" --chrome-skip-submit-review false --chrome-api-version v2 --chrome-cancel-pending false --chrome-publish-type DEFAULT_PUBLISH
+      - name: Submit Firefox package and reviewer sources to AMO
         if: matrix.browser == 'firefox'
-        run: bun tools/publish/publish-extension.ts firefox --publish
+        shell: bash
         env:
-          FIREFOX_EXTENSION_ID: ${{ vars.FIREFOX_EXTENSION_ID }}
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
           FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d "${TMPDIR:-/tmp}/read-aloud-amo-XXXXXX")"
+          trap 'rm -rf "$temp"' EXIT
+          mkdir -p "$temp/source"
+          unzip -q ".output/read-aloud-$BUILD_VERSION-firefox.zip" -d "$temp/source"
+          bun tools/publish/firefox-metadata.ts "$temp/amo-metadata.json"
+          bun --bun run web-ext sign \
+            --source-dir "$temp/source" \
+            --artifacts-dir "$temp/artifacts" \
+            --channel listed \
+            --api-key "$FIREFOX_JWT_ISSUER" \
+            --api-secret "$FIREFOX_JWT_SECRET" \
+            --amo-metadata "$temp/amo-metadata.json" \
+            --upload-source-code ".output/read-aloud-$BUILD_VERSION-sources.zip" \
+            --timeout 300000 \
+            --approval-timeout 0
