@@ -16,7 +16,7 @@ import {
 	selectPreviewVoices,
 } from "./voice-preview-catalog.ts"
 
-// Explicit maintainer command only; never imported by the extension or CI.
+// The extension and CI never import this file. Maintainers run it directly.
 const args = process.argv.slice(2)
 const planOnly = args.includes("--plan")
 const recheck = args.includes("--recheck")
@@ -84,8 +84,7 @@ for (const path of [
 }
 const rendererSha256 = rendererHash.digest("hex")
 
-// One disposable browser for the run; each rendering still disposes its own
-// engine/worker. Avoid paying browser startup once for every catalog model.
+// Reuse one browser for the whole run because startup dominates. Each render disposes its own engine.
 let view: Bun.WebView | undefined
 try {
 	for (const [index, voice] of selected.entries()) {
@@ -94,9 +93,7 @@ try {
 			console.error(`Unsupported ${id}: ${voice.unsupported}`)
 			continue
 		}
-		// Existing recordings remain valid when delivery URLs, notices or other
-		// unrelated bundle bytes change. Preserve their original renderer identity;
-		// refreshing speech after an engine change is an explicit maintainer action.
+		// Bundle changes alone do not invalidate a recording, so this call omits the renderer hash. Pass --regenerate to re-render.
 		if (!regenerate && (await currentPreview(voice, records[id], directory))) {
 			console.log(`Verified existing preview (${index + 1}/${selected.length}): ${id}`)
 			continue

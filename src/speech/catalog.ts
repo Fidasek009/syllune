@@ -18,7 +18,7 @@ export type Voice = {
 	unsupported: string | null
 }
 const base = `https://huggingface.co/rhasspy/piper-voices/resolve/${catalog.revision}`
-/** Upstream metadata retained for maintenance and deleting older downloads. */
+/** Includes unsupported voices so older downloads can still be deleted. */
 export const catalogVoices: ReadonlyArray<Voice> = catalog.voices.map((voice) =>
 	Object.assign({}, voice, {
 		url: `${base}/${voice.path}`,
@@ -30,7 +30,6 @@ export const catalogVoices: ReadonlyArray<Voice> = catalog.voices.map((voice) =>
 		termsUrl: `https://huggingface.co/rhasspy/piper-voices/blob/${catalog.revision}/${voice.path.replace(/[^/]+$/, "MODEL_CARD")}`,
 	}),
 )
-/** Only compatible models are offered for download and reading. */
 export const voices: ReadonlyArray<Voice> = catalogVoices.filter((voice) => !voice.unsupported)
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" })
 const locales = new Map<string, Set<string>>()
@@ -44,7 +43,6 @@ for (const voice of voices) {
 	languageLocales.add(voice.locale)
 }
 
-/** Keep regional names only when they distinguish available catalog locales. */
 export function languageLabel(voice: Voice): string {
 	const language = new Intl.Locale(voice.locale.replaceAll("_", "-")).language
 	return (locales.get(language)?.size ?? 0) > 1 ? voice.language : (languageNames.of(language) ?? voice.language)
@@ -56,7 +54,6 @@ export function qualityLabel(quality: string): string {
 	return quality === "x_low" ? "Extra low" : quality.charAt(0).toUpperCase() + quality.slice(1)
 }
 
-/** Orders qualities by speech quality rather than by label text. */
 export function qualityRank(quality: string): number {
 	const rank = qualityOrder.indexOf(quality)
 	return rank === -1 ? qualityOrder.length : rank

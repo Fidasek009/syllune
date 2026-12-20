@@ -21,8 +21,7 @@ const requiredFiles = [
 	"vendor/emscripten/libcxxabi-LICENSE",
 ]
 
-// Verify deliverables, not approval labels. Model/preview questions live in
-// docs/licensing.md; passing this check does not resolve them or certify rights.
+// This check confirms that the deliverable files exist. It does not certify rights. See docs/licensing.md.
 export async function inspectLicenseMaterials(root = process.cwd()): Promise<Array<string>> {
 	const errors: Array<string> = []
 	async function checkFile(path: string, sha256?: string) {
@@ -40,6 +39,7 @@ export async function inspectLicenseMaterials(root = process.cwd()): Promise<Arr
 			errors.push(`Source checksum mismatch: ${path}`)
 	}
 	for (const path of requiredFiles) await checkFile(path)
+	// Bun parses JSON without a known shape. The checks below validate each field used.
 	const provenance = (await Bun.file(join(root, "vendor/source/provenance.json")).json()) as Record<
 		string,
 		{ version?: string; archive?: string; sha256?: string } | undefined

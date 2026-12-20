@@ -11,7 +11,6 @@ const messages: Record<SpeechFailureCode, string> = {
 	unavailable: "Speech could not start. Press Play to try again, or choose another voice.",
 }
 
-/** A failure whose category survives transport; internal details stay out of user-facing messages. */
 export class SpeechError extends Error {
 	override name = "SpeechError"
 	constructor(
@@ -22,7 +21,7 @@ export class SpeechError extends Error {
 	}
 }
 
-/** Only source-specific failures may be skipped; runtime and connection failures must surface. */
+/** Only source-specific failures may be skipped. */
 export class SpeechTextError extends SpeechError {
 	override name = "SpeechTextError"
 	constructor(message: string) {

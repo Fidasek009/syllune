@@ -9,7 +9,7 @@ test("deletion cancels an existing download without cancelling a later download 
 		first.signal.addEventListener("abort", () => resolve(), { once: true })
 	})
 	cancelVoiceDownloads(id)
-	// Create this listener before asynchronous delivery of the earlier request.
+	// Start the replacement while the cancellation message is still in flight.
 	const replacement = voiceDownloadCancellation(id, new AbortController().signal)
 	try {
 		await aborted

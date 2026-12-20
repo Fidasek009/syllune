@@ -1,6 +1,5 @@
 import { browser } from "wxt/browser"
 
-/** Permission prompts stay attached to trusted clicks; every pending UI wait is abortable. */
 function askAccess({
 	status,
 	signal,
@@ -50,12 +49,12 @@ function askAccess({
 				}
 			})()
 		}
+		let alternative: HTMLButtonElement | undefined
 		const cleanup = () => {
 			signal.removeEventListener("abort", abort)
 			allow.removeEventListener("click", onAllow)
 			alternative?.removeEventListener("click", onAlternative)
 		}
-		let alternative: HTMLButtonElement | undefined
 		if (fallback) {
 			alternative = document.createElement("button")
 			alternative.textContent = fallback
@@ -69,11 +68,11 @@ function askAccess({
 
 async function chooseFile(status: HTMLElement, signal: AbortSignal): Promise<Response> {
 	signal.throwIfAborted()
+	const isFirefox = import.meta.env.BROWSER === "firefox"
 	const explanation = document.createElement("span")
-	explanation.textContent =
-		import.meta.env.BROWSER === "firefox"
-			? "Firefox cannot read local PDFs directly. Choose this PDF to read it here."
-			: "Chrome needs a one-time setting to open local PDFs directly. Choose this PDF to read it now."
+	explanation.textContent = isFirefox
+		? "Firefox cannot read local PDFs directly. Choose this PDF to read it here."
+		: "Chrome needs a one-time setting to open local PDFs directly. Choose this PDF to read it now."
 	const input = document.createElement("input")
 	input.type = "file"
 	input.accept = "application/pdf,.pdf"
@@ -93,33 +92,29 @@ async function chooseFile(status: HTMLElement, signal: AbortSignal): Promise<Res
 		explanation.textContent =
 			"Turn on “Allow access to file URLs”. Chrome reloads Syllune when the switch changes, so reopen this PDF."
 	}
-	if (import.meta.env.BROWSER !== "firefox") {
+	if (!isFirefox) {
 		settings = document.createElement("button")
 		settings.textContent = "Open settings"
 		settings.addEventListener("click", onSettings)
 		actions.append(settings)
 	}
-	const stop = () => {
-		input.removeEventListener("change", onFileChange)
-		choose.removeEventListener("click", onChoose)
-		settings?.removeEventListener("click", onSettings)
-	}
-	let resolveFile!: (selected: File) => void
-	const onFileChange = () => {
-		const selected = input.files?.[0]
-		if (!selected) return
-		signal.removeEventListener("abort", abortFile)
-		stop()
-		resolveFile(selected)
-	}
-	const abortFile = () => {
-		stop()
-		rejectFile(signal.reason)
-	}
-	let rejectFile!: (reason: unknown) => void
 	const file = await new Promise<File>((resolve, reject) => {
-		resolveFile = resolve
-		rejectFile = reject
+		const stop = () => {
+			input.removeEventListener("change", onFileChange)
+			choose.removeEventListener("click", onChoose)
+			settings?.removeEventListener("click", onSettings)
+		}
+		const onFileChange = () => {
+			const selected = input.files?.[0]
+			if (!selected) return
+			signal.removeEventListener("abort", abortFile)
+			stop()
+			resolve(selected)
+		}
+		const abortFile = () => {
+			stop()
+			reject(signal.reason)
+		}
 		signal.addEventListener("abort", abortFile, { once: true })
 		input.addEventListener("change", onFileChange)
 	})
@@ -136,8 +131,7 @@ async function localPdf(url: URL, signal: AbortSignal, status: HTMLElement): Pro
 		signal.throwIfAborted()
 	}
 	if (import.meta.env.BROWSER !== "firefox" && (await browser.extension.isAllowedFileSchemeAccess())) {
-		// Chrome only accepts the optional file host grant after the user enabled
-		// file access in its settings; then one click persists direct opening.
+		// Chrome requires file access enabled in settings before granting file:///*.
 		const response = await askAccess({
 			status,
 			signal,
@@ -164,8 +158,6 @@ async function localPdf(url: URL, signal: AbortSignal, status: HTMLElement): Pro
 			return response
 		}
 	}
-	// Local-file access itself is a manual browser setting. Without it, offer the
-	// file the browser can share.
 	return chooseFile(status, signal)
 }
 

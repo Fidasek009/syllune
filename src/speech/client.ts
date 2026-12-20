@@ -11,7 +11,7 @@ type SpeechCommand =
 	| Omit<Extract<SpeechRequest, { type: "synthesize" }>, "id">
 	| { type: "cancel" }
 
-// Firefox extension frames can receive typed arrays from another JS realm.
+// Typed arrays from another realm fail instanceof in Firefox frames.
 function isPcm(value: unknown): value is Float32Array<ArrayBuffer> {
 	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
 }
@@ -86,7 +86,7 @@ export class SpeechClient {
 		if (epoch !== this.connectionEpoch || (command.type !== "cancel" && voice !== this.selectedVoice))
 			throw speechFailure("cancelled")
 		if (command.type === "synthesize" && port !== previousPort) {
-			// Ownership and the loaded voice belong to the port, not the buffered audio.
+			// Voice state is per port, so reload it on a new port.
 			await this.send(port, { type: "load", voice })
 			if (epoch !== this.connectionEpoch || voice !== this.selectedVoice) throw speechFailure("cancelled")
 		}

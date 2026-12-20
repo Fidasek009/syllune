@@ -1,4 +1,3 @@
-// Stable SemVer maps directly to both browsers' manifest version fields.
 const maxVersionComponent = 65_535
 
 export function parseVersion(version: string, release = false): Array<number> {
@@ -24,8 +23,7 @@ export function buildVersion(env: Record<string, string | undefined> = process.e
 		if (env.RELEASE_VERSION && env.RELEASE_VERSION !== version) throw new Error("Build version contradicts release tag")
 		return version
 	}
-	// Explicit build input is for source review/local reproduction. Package version
-	// is deliberately irrelevant; untagged development builds use a fixed sentinel.
+	// Untagged builds ignore package version; use sentinel unless RELEASE_VERSION set.
 	// eslint-disable-next-line typescript/prefer-nullish-coalescing -- Empty env must fall back
 	const version = env.RELEASE_VERSION || "0.0.0"
 	parseVersion(version)
@@ -41,7 +39,8 @@ export function validateRelease(tag: string, previousTags: Array<string>): strin
 		try {
 			previous = parseVersion(versionFromTag(previousTag))
 		} catch {
-			continue // Not a stable release tag.
+			// Skip tags that are not stable releases.
+			continue
 		}
 		const difference = current.findIndex((part, index) => part !== previous[index])
 		const currentPart = current[difference]

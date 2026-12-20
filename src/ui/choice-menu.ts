@@ -15,11 +15,6 @@ export type ChoiceMenu<Value extends string> = {
 	close(): void
 }
 
-/**
- * Popover listbox. The browser supplies light dismiss and top-layer stacking;
- * the menu holds focus and reports the keyboard position with
- * aria-activedescendant. Callers position the menu.
- */
 export function choiceMenu<Value extends string>({
 	button,
 	menu,
@@ -75,7 +70,7 @@ export function choiceMenu<Value extends string>({
 		const query = typing.toLowerCase()
 		const chars = Array.from(query)
 		const first = chars[0] ?? query
-		// Repeating one letter steps through the matches, as a native select does.
+		// Repeated letters cycle through matches, as in a native select.
 		const repeated = chars.length > 1 && chars.every((char) => char === first)
 		const needle = repeated ? first : query
 		const from = repeated ? active + 1 : 0
@@ -97,8 +92,7 @@ export function choiceMenu<Value extends string>({
 	button.setAttribute("aria-haspopup", "listbox")
 	button.setAttribute("aria-expanded", "false")
 	button.setAttribute("aria-controls", menu.id)
-	// The invoker relationship keeps light dismiss from swallowing the click that
-	// should close the menu, so a second press on the trigger toggles it.
+	// The invoker link stops light-dismiss from swallowing the toggle click.
 	button.popoverTargetElement = menu
 	menu.addEventListener("focusout", (event) => {
 		const next = event.relatedTarget

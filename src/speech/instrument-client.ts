@@ -1,6 +1,6 @@
 const preparationFailed = "Voice preparation failed"
 
-/** Prepare the graph off the UI thread; transferring ownership avoids cloning the model. */
+/** Preparation runs in a worker. Transferring the buffer detaches it from the caller. */
 export function instrumentInWorker(
 	model: ArrayBuffer,
 	signal: AbortSignal,

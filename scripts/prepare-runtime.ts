@@ -12,8 +12,7 @@ function expectedFiles(directory: string): Set<string> {
 let copied = 0
 let reused = 0
 
-// Runtime binaries are large. Preserve identical files across dev and release
-// builds rather than deleting and copying the entire runtime on every rebuild.
+// Reuse identical large binaries instead of recopying every rebuild.
 async function copyAsset(source: string, target: string, directory: string) {
 	const files = expected.get(directory) ?? new Set<string>()
 	expected.set(directory, files)
@@ -46,7 +45,7 @@ const instrumentation = await Bun.build({
 	naming: "instrument.js",
 	target: "browser",
 	format: "esm",
-	// Remove machine-specific module-path comments, retaining license comments.
+	// Whitespace minify drops module paths, keeps license comments.
 	minify: { whitespace: true },
 })
 if (!instrumentation.success) throw new AggregateError(instrumentation.logs, "Voice preparation worker bundling failed")
@@ -112,8 +111,7 @@ expectedFiles(out).add("cpu/decoder.js")
 const gpuModule = `${out}/ort/webgpu/ort-wasm-simd-threaded.asyncify.mjs`
 await Bun.write(gpuModule, adaptOrtBindings(await Bun.file(gpuModule).text()))
 const phonemizer = `${root}/node_modules/@spelling-creator/spellophone`
-// Chrome rejects a second manifest.json anywhere in the extension archive.
-// The speech loader maps its inventory request to this packaged filename.
+// Chrome rejects a second manifest.json in the archive.
 await copyDirectory(`${phonemizer}/espeak-ng-data`, `${out}/espeak-ng-data`, out, (file) =>
 	file === "manifest.json" ? "data-index.json" : file,
 )
@@ -144,7 +142,7 @@ await Bun.write(`${pdfOut}/pdf.worker.mjs`, adaptPdfWorker(await Bun.file(`${pdf
 await copyAsset(`${pdf}/LICENSE`, `${pdfOut}/LICENSE`, pdfOut)
 for (const folder of ["cmaps", "standard_fonts", "wasm", "iccs"])
 	await copyDirectory(`${pdf}/${folder}`, `${pdfOut}/${folder}`, pdfOut)
-// PDF's decoder notices do not include the embedded Rust/binding runtime.
+// PDF notices omit the embedded Rust runtime.
 for (const [source, target] of [
 	["wasm-bindgen-LICENSE-MIT.txt", "LICENSE_WASM_BINDGEN"],
 	["rust-LICENSE-MIT.txt", "LICENSE_RUST"],

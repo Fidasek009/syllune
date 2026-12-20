@@ -1,6 +1,6 @@
 export const currentWordHighlight = "read-aloud-current-word"
 
-/** The overlay stops growing here, so the player fits popovers inside it. */
+// Cap so player popovers fit inside the overlay.
 export const readerMaxHeight = 240
 
 export function readerSize(height: number, width?: number) {

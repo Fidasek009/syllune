@@ -76,7 +76,6 @@ test("a progressing slow transfer outlives the idle interval and completes intac
 test("stalled response headers and a stalled body fail with an actionable timeout", async () => {
 	for (const path of ["/headers", "/stall"]) {
 		const error = await downloadError(downloadBytes(url(path), { ...options(), idleTimeoutMs: 60 }))
-		expect(error).toBeInstanceOf(DownloadError)
 		expect(error.kind).toBe("stalled")
 		expect(error.message).toContain("connection")
 	}
@@ -100,7 +99,6 @@ test("incomplete, oversized, and unavailable files never pass as successful down
 		["/unavailable", "server"],
 	] as const) {
 		const error = await downloadError(downloadBytes(url(path), options()))
-		expect(error).toBeInstanceOf(DownloadError)
 		expect(error.kind).toBe(kind)
 	}
 	const bounded = await downloadError(

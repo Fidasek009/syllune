@@ -23,8 +23,7 @@ type Addon = {
 	previews: Array<{ id: number; position: number; caption?: Record<string, string> }>
 }
 
-// Production always uses AMO. Tests pass a local mock origin to exercise
-// Mozilla's actual submission client under Bun without touching a store.
+// Tests pass a local mock origin; production is always AMO.
 export async function publishFirefox(
 	options: FirefoxOptions,
 	apiBase = "https://addons.mozilla.org/api/v5/",
@@ -76,8 +75,7 @@ export async function publishFirefox(
 				redirect: "error",
 				signal: AbortSignal.timeout(60_000),
 			})
-			// A 429 explicitly rejects this request, so retrying even a screenshot POST
-			// is safe. Never retry ambiguous network failures or arbitrary write errors.
+			// 429 is an explicit rejection, safe to retry; ambiguous failures are not.
 			if (response.status === 429 && attempt < 5) {
 				const retryAfter = response.headers.get("Retry-After")
 				const seconds = retryAfter === null ? Number.NaN : Number(retryAfter)
@@ -99,13 +97,11 @@ export async function publishFirefox(
 			return response
 		}
 	}
-	// Authenticate before interpreting an add-on 404. A public add-on lookup alone
-	// can succeed even when credentials are unusable.
+	// Public lookup can succeed with bad credentials; authenticate first.
 	const profileResponse = await request("accounts/profile/")
 	if (!profileResponse.ok) throw new Error("AMO account profile was not found")
 	const profile = (await profileResponse.json()) as { id?: unknown; read_dev_agreement?: unknown }
-	// AMO serializes its nullable DateTimeField as an ISO timestamp. Its account
-	// documentation still describes this as a boolean; check the actual contract.
+	// AMO returns an ISO timestamp here, despite docs saying boolean.
 	const acceptedAt = profile.read_dev_agreement
 	if (!Number.isInteger(profile.id) || typeof acceptedAt !== "string" || !Number.isFinite(Date.parse(acceptedAt)))
 		throw new Error("Complete AMO account setup and accept Mozilla's developer agreement first")
@@ -125,8 +121,7 @@ export async function publishFirefox(
 
 	const temp = await mkdtemp(join(tmpdir(), "read-aloud-amo-"))
 	try {
-		// Use Mozilla's exported client rather than rebuilding/repacking the CI ZIP.
-		// PUT by permanent GUID creates the first listing or submits an update.
+		// Mozilla client avoids repacking the CI ZIP; PUT creates or updates.
 		const result = await signAddon({
 			apiKey: issuer,
 			apiSecret: secret,
@@ -139,18 +134,15 @@ export async function publishFirefox(
 			metaDataJson: metadata,
 			submissionSource: sources,
 			validationCheckTimeout: 300_000,
-			// Store review can take days. The job waits for submission and sources;
-			// AMO controls approval and automatic publication.
+			// AMO controls approval/publication; don't wait for review.
 			approvalCheckTimeout: 0,
 			userAgentString: "read-aloud-release/web-ext",
 		})
 		if (result.id !== extensionId) throw new Error("AMO returned a different permanent extension ID")
-		// Mozilla's submission client also consumes the shared write quota.
-		// Start metadata outside its burst window, then space further writes.
+		// Submission client shares AMO's write quota; wait out its burst window.
 		await pause(61_000)
 		const { version: _, ...listing } = metadata
-		// PUT already configures a new listing. For updates, send only changed fields
-		// so reruns do not consume AMO's small hourly write quota.
+		// PUT configures new listings.
 		const existingValues = new Map(Object.entries(existing ?? {}))
 		const changes = Object.fromEntries(
 			Object.entries(listing).filter(([key, value]) => !isDeepStrictEqual(existingValues.get(key), value)),
@@ -161,9 +153,8 @@ export async function publishFirefox(
 		}
 		if (policy.privacy_policy?.["en-US"] !== privacy)
 			await request(`${addonPath}eula_policy/`, "PATCH", { privacy_policy: { "en-US": privacy } })
-		// Retain an uploaded custom icon. AMO's default icons use /addon-icons/;
-		// uploaded ones use /addon_icons/ (olympia.addons.models.get_icon_url).
-		if (existing?.icon_url?.includes("/addon_icons/") !== true) {
+		// Uploaded icons use /addon_icons/, defaults /addon-icons/.
+		if (!existing?.icon_url?.includes("/addon_icons/")) {
 			const icon = new FormData()
 			icon.set("icon", Bun.file(join(root, "store/assets/icon-128.png")), "icon-128.png")
 			await request(addonPath, "PATCH", icon)

@@ -15,7 +15,6 @@ type WorkerReply = {
 	error?: string
 } & SpeechClip
 
-/** Install the verified fixture in the same extension-owned store as a normal download. */
 export async function provisionVoice(base: string) {
 	const bytes = await (await fetch(base + "model")).arrayBuffer()
 	const voice = getVoice("en_US-ljspeech-medium")
@@ -97,7 +96,6 @@ export async function checkSpeech(text: string, base: string) {
 	}
 }
 
-/** Select the actual cross-page range before invoking the bundled production CPU worker. */
 async function checkPdfSpeechInBrowser(base: string) {
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
 	if (!frame) throw Error("PDF player is missing")
@@ -123,8 +121,10 @@ async function checkPdfSpeechInBrowser(base: string) {
 		throw Error("PDF selection text is unavailable")
 	const selected = selectedResponse.text
 	frame.contentDocument?.querySelector<HTMLButtonElement>("#close")?.click()
+	// Serialized copies cannot use imports. Read the page global instead.
 	const extension = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const scriptUrl = new URL("check-pdf-speech.js", extension.runtime.getURL("/")).href
+	// The generated script has no types in this file. Cast the import to the check it exports.
 	const module = (await import(/* @vite-ignore */ scriptUrl)) as {
 		checkSpeech: (text: string, base: string) => Promise<unknown>
 	}

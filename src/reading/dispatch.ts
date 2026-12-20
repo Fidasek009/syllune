@@ -15,13 +15,12 @@ type ReaderSurface = {
 	highlight(start: number, end: number): void | Promise<void>
 }
 
-/** One command contract and scope-replacement rule for web pages and PDF pages. */
 export function createReaderDispatcher(surface: ReaderSurface): (message: unknown) => ReturnType<ReaderHost> {
 	let extending: { source: ReadingDocument; result: Promise<ReaderResponse> } | undefined
 	return async (message) => {
 		if (!isReaderRequest(message)) return { error: "Invalid reading request." }
 		const session = surface.session
-		if (!session.id || message.session !== session.id) return { error: "This reading session has ended." }
+		if (message.session !== session.id) return { error: "This reading session has ended." }
 		try {
 			switch (message.command) {
 				case "document":

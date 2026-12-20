@@ -1,6 +1,5 @@
 import { pageScript } from "./page-script.ts"
 
-/** Self-contained acceptance assertions serialized into the real extension PDF tab. */
 async function checkPdfZoomInBrowser() {
 	function page(): HTMLElement {
 		const node = document.querySelector<HTMLElement>(".pdf-page")

@@ -48,13 +48,11 @@ let allowStart = true
 let pendingSelection: ReadingScope | undefined
 let pendingSelectionError: string | undefined
 let pendingWholeDocument = false
-/** Builds the first portion after a bounded selection finishes. */
 let continuation: Continuation | undefined
 let extensionPoint: { page: number; offset: number } | undefined
 const ownTab = browser.tabs.getCurrent().then((tab) => (tabId = tab?.id))
 
-// The document promise lets an explicit command wait for startup without
-// guessing whether fetching has finished.
+// Commands await this promise. They do not guess when the PDF has loaded.
 const documentReady = Promise.withResolvers<PDFDocumentProxy>()
 void documentReady.promise.catch(() => {})
 
@@ -91,7 +89,6 @@ type PageState = {
 }
 const owners = new WeakMap<Text, PageState>()
 const renderers = new Map<Element, PageState>()
-/** Pages are created in order; index 0 is page 1. */
 const pageStates: Array<PageState> = []
 let nextPage: Promise<PageState> | undefined
 let articleSource: ReadingDocument | undefined
@@ -99,6 +96,7 @@ let articleBuilt = false
 let pageCount = 0
 
 function yieldToMain() {
+	// TypeScript types omit scheduler.yield, so cast globalThis to probe for it.
 	const runtime = globalThis as {
 		scheduler?: { yield?: () => Promise<void> }
 	}
@@ -172,7 +170,7 @@ async function createPage(number: number): Promise<PageState> {
 	return state
 }
 
-/** Extract page text once. Text layers and article indexing share this cache. */
+// Cache the content here so the text layer and article indexing extract it once.
 function ensureContent(state: PageState): Promise<PageTextContent> {
 	return (state.contentReady ??= (async () => {
 		const content = await state.page.getTextContent()
@@ -236,7 +234,6 @@ function linksUnavailable() {
 	status.textContent = "Some PDF links could not be shown."
 }
 
-/** Annotations load lazily: only pages near the viewport need their links. */
 function isNumberPair(value: unknown): value is [number, number] {
 	return (
 		Array.isArray(value) &&
@@ -293,7 +290,7 @@ function ensureLinks(state: PageState): Promise<void> {
 						void goToDestination(data.dest).catch(fail)
 					})
 				}
-				// Extra quadrilaterals share one logical link, so only the first joins the tab order.
+				// Only the first quad is tabbable. The extras are the same link.
 				if (accessible) accessible = false
 				else {
 					link.tabIndex = -1
@@ -309,12 +306,11 @@ function ensureLinks(state: PageState): Promise<void> {
 type PageRef = Parameters<PDFDocumentProxy["getPageIndex"]>[0]
 
 function isPageRef(value: unknown): value is PageRef {
-	if (typeof value !== "object" || value == null) return false
-	const ref = value as { num?: unknown; gen?: unknown }
-	return typeof ref.num === "number" && typeof ref.gen === "number"
+	if (typeof value !== "object" || value == null || !("num" in value) || !("gen" in value)) return false
+	return typeof value.num === "number" && typeof value.gen === "number"
 }
 
-/** Clears the fixed header when a link jumps to a destination. */
+// Subtract this offset so destination jumps clear the fixed header.
 const PAGE_TOP_INSET = 72
 let navigation = 0
 
@@ -324,6 +320,7 @@ async function goToDestination(dest: unknown) {
 	const pdf = await documentReady.promise
 	const target = typeof dest === "string" ? await pdf.getDestination(dest) : dest
 	if (!Array.isArray(target) || current !== navigation) return
+	// pdf.js types destination entries as any, so widen the first entry to unknown and validate it below.
 	const ref = target[0] as unknown
 	let pageNumber: number | undefined
 	if (isPageRef(ref)) {
@@ -368,7 +365,7 @@ function pageBounds(range: Range) {
 	return from === undefined || to === undefined ? undefined : { from, to }
 }
 
-/** Ctrl+A selects the page container, not a page. */
+// Ctrl+A selects the container, not a page.
 function wholeDocumentSelection(range: Range) {
 	return !pageAt(range.startContainer) && !pageAt(range.endContainer) && range.intersectsNode(pages)
 }
@@ -474,8 +471,7 @@ function setPageMetrics(section: HTMLElement, viewport: PageState["viewport"], s
 	section.style.setProperty("--total-scale-factor", String(scale))
 }
 
-// The page raster is background only; the text layer stays crisp at any zoom.
-// These caps keep re-rendered pages inside browser canvas limits.
+// Caps keep canvases within browser limits.
 const MAX_CANVAS_SIDE = 16_384
 const MAX_CANVAS_AREA = 24_000_000
 const MIN_ZOOM = 0.5
@@ -519,7 +515,6 @@ function applyZoom() {
 		scrollTo({ top: Math.max(0, top - innerHeight / 2), left: Math.max(0, left - innerWidth / 2) })
 	}
 	zoomLevel.textContent = `${Math.round(zoom * 100)}%`
-	// Re-rasterize visible pages once the gesture settles; layout stays immediate.
 	clearTimeout(paintTimer)
 	paintTimer = setTimeout(() => {
 		for (const item of pageStates) {
@@ -564,7 +559,7 @@ function fail(error: unknown) {
 }
 
 async function start(mode: "article" | "selection"): Promise<void> {
-	// Any explicit request supersedes startup, including a rejected selection.
+	// Block auto-start even if this explicit start fails.
 	allowStart = false
 	let next: Continuation | undefined
 	let extension: ReadingScope["extension"]
@@ -616,16 +611,14 @@ async function handleCommand(command: PdfCommand) {
 	}
 	const reading = start(command.mode)
 	if (command.mode === "article" && !articleBuilt) {
-		// Accept preparation without holding the background's routing lock until
-		// indexing finishes. A newer selection/stop can invalidate this request.
+		// Do not await indexing. It would hold the background routing lock.
 		void reading.catch(fail)
 		return
 	}
 	await reading
 }
 
-// A synchronous guard leaves unrelated runtime messages for their own receiver.
-// Identity is established before the load routine yields its first document work.
+// The sync guard returns undefined for other messages so their listeners run. load() awaits ownTab, so tabId is set before fetch starts.
 // eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
 	if (
@@ -723,7 +716,7 @@ function queuePaint(item: PageState) {
 			try {
 				await task.promise
 				if (!item.visible || !alive) return
-				// Swap only painted frames so zooming never blanks a visible page.
+				// Swap only after paint finishes. Zoom then never blanks the page.
 				item.canvas.replaceWith(canvas)
 				item.canvas = canvas
 				item.section.setAttribute("data-painted", "")
@@ -797,15 +790,14 @@ window.addEventListener(
 	{ once: true },
 )
 
-/** Read page text in order, creating page shells as needed. */
-async function collectPages(from: number, onPage?: (number: number, total: number) => void) {
+async function collectPages(onPage: (number: number, total: number) => void) {
 	const revision = session.revision
 	const pdf = await documentReady.promise
 	const parts: Array<PdfReadingPage> = []
-	for (let number = from; number <= pdf.numPages; number++) {
+	for (let number = 1; number <= pdf.numPages; number++) {
 		if (!alive) throw new Error("This PDF reader has closed.")
 		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
-		onPage?.(number, pdf.numPages)
+		onPage(number, pdf.numPages)
 		const state = await pageThrough(number)
 		const content = await ensureContent(state)
 		if (!session.isCurrent(revision)) throw new Error("Reading was replaced.")
@@ -818,12 +810,11 @@ async function collectPages(from: number, onPage?: (number: number, total: numbe
 	return pdfReadingDocument(parts)
 }
 
-/** Build the full reading text only when the whole PDF is the requested scope. */
 async function articleDocument(): Promise<ReadingDocument> {
 	if (articleSource) return articleSource
 	const revision = session.revision
 	const reading = normalizeDocument(
-		await collectPages(1, (number, total) => {
+		await collectPages((number, total) => {
 			if (!frame) {
 				status.setAttribute("aria-live", "off")
 				status.textContent = `Preparing text · ${number} of ${total} pages`
@@ -841,7 +832,7 @@ async function articleDocument(): Promise<ReadingDocument> {
 	return reading
 }
 
-/** Use all cached margin evidence, but emit only the current page portion. */
+// Margins need every cached page. Return only this page's slice.
 function readingPageSlice(state: PageState, from: number, end: number): ReadingDocument {
 	const parts: Array<PdfReadingPage> = []
 	let current = 0
@@ -862,7 +853,6 @@ function readingPageSlice(state: PageState, from: number, end: number): ReadingD
 	return pdfReadingDocument(parts, current, from, current + 1)
 }
 
-/** One following PDF portion, with a cursor for subsequent extension. */
 async function continuationDocument(pageNumber: number, offset: number): Promise<ReadingDocument | undefined> {
 	const revision = session.revision
 	const pdf = await documentReady.promise
@@ -907,8 +897,7 @@ async function load() {
 		const response = await fetchPdf(url, lifecycle.signal, status)
 		if (!response.ok) throw new Error("The PDF could not be downloaded. Open it on its original site and try again.")
 		const candidate = new Uint8Array(await response.arrayBuffer())
-		// A login/challenge response can establish cookies before serving the
-		// document. PDF.js remains the authority on whether the bytes are valid.
+		// The first response can be HTML while the site sets cookies. pdf.js validates the bytes on the next attempt.
 		if (
 			attempt === 0 &&
 			response.headers.get("content-type")?.includes("text/html") &&
@@ -941,8 +930,7 @@ async function load() {
 			let reason = error.message
 			let line: number | undefined
 			try {
-				// Recover the module error swallowed by PDF.js. Only packaged-code
-				// metadata is logged, never a PDF URL or selected text.
+				// Log only packaged-code metadata, never the PDF URL or text.
 				/* eslint-disable import/no-absolute-path -- Packaged runtime asset */
 				await import(/* @vite-ignore */ "/pdf-runtime/pdf.worker.mjs")
 				/* eslint-enable import/no-absolute-path */
@@ -965,7 +953,6 @@ async function load() {
 	})
 	pageCount = pdf.numPages
 	documentReady.resolve(pdf)
-	// The opening page is the viewer and the first surface that can take a selection.
 	const first = await pageThrough(1)
 	await ensureText(first).catch(() => {})
 	status.textContent = ""

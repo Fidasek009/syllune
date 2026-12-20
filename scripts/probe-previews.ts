@@ -20,7 +20,7 @@ for (const browser of ["chrome", "firefox"]) {
 	const packaged = await Array.fromAsync(new Bun.Glob("**/*.{wav,mp3,ogg,m4a}").scan(`${root}/.output/${browser}-mv3`))
 	if (packaged.length) throw new Error(`Bundled audio remains: ${packaged.join(", ")}`)
 }
-// Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
+// VM cannot launch Chromium's sandbox.
 const view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
 const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []
@@ -34,7 +34,6 @@ type PreviewAudioObservation = {
 	__previewAudio?: HTMLAudioElement
 }
 
-/** Self-contained: installed before page scripts to observe the catalog player. */
 function installPreviewAudioObservation() {
 	const probe = globalThis as unknown as typeof globalThis & PreviewAudioObservation
 	probe.__previewFailures = []
@@ -57,7 +56,6 @@ function installPreviewAudioObservation() {
 	})
 }
 
-/** Self-contained: filtering must not interrupt or rebuild the playing preview. */
 function previewSurvivesFilter(selector: string) {
 	const button = document.querySelector<HTMLButtonElement>(selector)
 	const search = document.querySelector<HTMLInputElement>("#search")
@@ -88,11 +86,12 @@ try {
 		source: pageScript(installPreviewAudioObservation),
 	})
 	const exceptions: Array<string> = []
+	// Bun types WebView events as plain Event. CDP payloads arrive untyped in event.data.
 	view.addEventListener("Runtime.exceptionThrown", (event: any) => {
 		exceptions.push(JSON.stringify(event.data.exceptionDetails))
 	})
 	view.addEventListener("Network.requestWillBeSent", (event: any) => {
-		const url = event.data.request.url as string
+		const url = event.data.request.url
 		requestUrls.set(event.data.requestId, url)
 		if (/^https?:/.test(url)) requests.push(url)
 	})
@@ -121,8 +120,7 @@ try {
 				await waitFor("String(globalThis.__previewAudio?.currentTime ?? 0)", (value) => Number(value) > 0)
 				break
 			} catch (cause) {
-				// Exercise the existing user retry after the VM's network-change
-				// notification. Decode/script errors and a second failure stay fatal.
+				// The VM network can change during a run. Retry once through the UI. A second failure stops the probe.
 				if (
 					attempt === 0 &&
 					networkFailures.some(

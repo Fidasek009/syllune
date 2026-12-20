@@ -9,6 +9,10 @@ function isArrayBuffer(value: unknown): value is ArrayBuffer {
 	return Object.prototype.toString.call(value) === "[object ArrayBuffer]"
 }
 
+function isFloat32Array(value: unknown): value is Float32Array<ArrayBuffer> {
+	return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Float32Array]"
+}
+
 export type WorkerRequest =
 	| { id: number; type: "load"; voice: string; config: VoiceConfig; model: VoiceModel }
 	| { id: number; type: "synthesize"; text: string; speed: number }
@@ -30,7 +34,6 @@ export type WorkerSuccess =
 export type WorkerResponse =
 	WorkerSuccess | { id: number; ok: false; error: string; code?: "unreadable-text"; model?: ArrayBuffer }
 
-/** Validate data received across the worker boundary, including the stored model config. */
 export function isWorkerRequest(value: unknown): value is WorkerRequest {
 	if (value == null || typeof value !== "object" || !("type" in value)) return false
 	if (value.type === "synthesize") return speechRequest(value) && value.type === "synthesize"
@@ -76,8 +79,7 @@ export function isWorkerResponse(value: unknown): value is WorkerResponse {
 	return (
 		value.type === "synthesize" &&
 		"pcm" in value &&
-		ArrayBuffer.isView(value.pcm) &&
-		Object.prototype.toString.call(value.pcm) === "[object Float32Array]" &&
+		isFloat32Array(value.pcm) &&
 		"sampleRate" in value &&
 		typeof value.sampleRate === "number" &&
 		Number.isFinite(value.sampleRate) &&

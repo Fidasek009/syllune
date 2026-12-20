@@ -1,6 +1,4 @@
-// Spellophone expects manifest.json, but store packages must contain only the
-// extension's root manifest. Use its supported fetch hook to address our renamed
-// data inventory without patching upstream code or changing any speech data.
+// The package ships data-index.json, not Spellophone's manifest.json.
 export function speechDataFetch(directory: URL, fetchImpl: typeof fetch = fetch): typeof fetch {
 	const inventory = new URL("manifest.json", directory).href
 	const packagedInventory = new URL("data-index.json", directory)

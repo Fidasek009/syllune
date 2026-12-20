@@ -2,7 +2,6 @@ export const SPEECH_HOST_LOCK = "read-aloud-speech-host"
 export const SPEECH_HOST_RETENTION_MS = 120_000
 export const SPEECH_HOST_LEASE_MS = 10_000
 
-/** Chrome offscreen lifetime, independent of service-worker suspension. */
 export class SpeechHostLifetime {
 	private clients = new Set<string>()
 	private idleAt = 0
@@ -36,7 +35,7 @@ export class SpeechHostLifetime {
 		return true
 	}
 
-	/** Roll back a failed browser close while the background still holds its lock. */
+	/** Roll back a failed close. The background may still hold the lock. */
 	reopen() {
 		this.closing = false
 	}

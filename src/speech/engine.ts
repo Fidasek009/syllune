@@ -37,7 +37,7 @@ const defaultRuntime: SpeechEngineRuntime = {
 	createWorker: (backend) => new Worker(browser.runtime.getURL(`/runtime/${backend}/speech.js`), { type: "module" }),
 	async gpuAvailable() {
 		if (gpuUnavailable || !("gpu" in navigator)) return false
-		// Chrome offscreen documents expose runtime only, not storage APIs.
+		// Chrome offscreen has no storage APIs.
 		if (import.meta.env.BROWSER !== "firefox") return (await sendSpeechHost({ type: "speech-gpu-available" })).ok
 		const remembered = await browser.storage.session.get(SPEECH_GPU_FAILURE_KEY)
 		return remembered[SPEECH_GPU_FAILURE_KEY] !== true
@@ -227,8 +227,7 @@ export class SpeechEngine {
 				}
 				return undefined
 			}
-			// Copy legacy buffers before sending them to the CPU. An immutable Blob
-			// remains available if GPU discovery finishes during CPU preparation.
+			// Copy ArrayBuffers: CPU transfer would detach the GPU's copy.
 			const gpu = gpuAvailable ? startGpu() : undefined
 			const cpuReady = this.prepare(cpu, voice, data, started)
 			this.primary = undefined
@@ -244,8 +243,8 @@ export class SpeechEngine {
 				)
 				pending.push(
 					Promise.race([availability, cpuFinished]).then((available) => {
-						const candidate = available && epoch === this.epoch && !this.primary && startGpu()
-						if (candidate === false || candidate === undefined) throw speechFailure("cancelled")
+						const candidate = available && epoch === this.epoch && !this.primary ? startGpu() : undefined
+						if (!candidate) throw speechFailure("cancelled")
 						this.candidates.push(candidate)
 						return candidate.ready
 					}),
@@ -308,8 +307,6 @@ export class SpeechEngine {
 				return (
 					this.clips.get(key) ??
 					this.generate(text, speed, generation).then((clip) => {
-						// Completed work can be reused after Next/Previous, but never
-						// across model disposal or a change in reading ownership.
 						if (
 							epoch === this.epoch &&
 							cacheEpoch === this.cacheEpoch &&
@@ -448,8 +445,7 @@ export class SpeechEngine {
 	}
 	clearClips() {
 		this.cancelQueued()
-		// Do not allow an already-running clip to repopulate source-text caches
-		// after the reader closed or a different client claimed ownership.
+		// Prevent in-flight clips repopulating the cache after close/reclaim.
 		this.cacheEpoch++
 		this.clips.clear()
 		this.clipBytes = 0

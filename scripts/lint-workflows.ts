@@ -1,6 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises"
 
-// Verified upstream release checksum, not a mutable action or install script.
+// Pinned upstream checksum; no mutable action/install script.
 const version = "1.7.12"
 const sha256 = "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 if (process.platform !== "linux" || process.arch !== "x64") throw new Error("Workflow linting requires Linux x64")

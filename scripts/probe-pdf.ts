@@ -109,6 +109,7 @@ function readPdfIndexingState() {
 	}
 }
 
+// Extension pages expose chrome as a global. The page types do not declare it.
 async function provisionPdfVoice(base: string) {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const url = new URL("check-pdf-speech.js", api.runtime.getURL("/")).href
@@ -144,7 +145,7 @@ async function probe() {
 		let readerUrl = `chrome-extension://${id}/pdf.html?src=${encodeURIComponent(source)}`
 		let sourceTab: number | undefined
 		if (!accessOnly) {
-			// Background routing requires the reader URL's preserved source-tab identity.
+			// Routing needs the source-tab id preserved in the URL.
 			await view.navigate(`chrome-extension://${id}/voices.html`)
 			const createdSource = await view.evaluate<number>(pageScript(createPdfSource, source))
 			sourceTab = createdSource
@@ -292,8 +293,7 @@ async function probe() {
 						),
 					(value) => value !== "",
 				)
-				// Unpacked extensions can have file access enabled and already hold the
-				// grant, so direct reading is also a valid outcome for this path.
+				// An already-granted unpacked extension may open directly.
 				if (recovery === "picker") {
 					await view.evaluate(
 						"Array.from(document.querySelectorAll('#status button')).find(button=>button.textContent==='Choose PDF'||button.textContent==='Choose PDF instead')?.click()",

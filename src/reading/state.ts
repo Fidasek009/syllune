@@ -6,7 +6,7 @@ function isTabId(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 
-/** Session storage is untrusted; consume only valid tab mappings. */
+// Browser storage is untrusted. Validate tab ids before using them.
 export function parsePdfReaders(value: unknown): PdfReaders {
 	const readers: PdfReaders = {}
 	if (value == null || typeof value !== "object" || Array.isArray(value)) return readers

@@ -9,7 +9,7 @@ export function cancelVoiceDownloads(id: string): void {
 	}
 }
 
-/** A new download must not receive a cancellation queued before it existed. */
+/** A new channel receives no cancellation sent before this download began. */
 export function voiceDownloadCancellation(id: string, signal: AbortSignal): { signal: AbortSignal; close(): void } {
 	const channel = new BroadcastChannel(channelName)
 	const controller = new AbortController()

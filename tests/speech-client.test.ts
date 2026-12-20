@@ -69,7 +69,7 @@ async function fixture(browser: "chrome" | "firefox") {
 	}
 	const key = `speech-client-test-${browser}-${crypto.randomUUID()}`
 	Reflect.set(globalThis, key, { runtime })
-	// Bundle each browser branch without replacing wxt/browser for other tests.
+	// Per-browser bundle avoids replacing wxt/browser for other tests.
 	const build = await Bun.build({
 		entrypoints: ["./src/speech/client.ts"],
 		target: "bun",

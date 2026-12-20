@@ -13,6 +13,11 @@ const viewport = {
 	convertToViewportPoint: (x: number, y: number) => [x - 20, 830 - y],
 }
 
+// The test runtime has no DOM Text constructor, so fake nodes carry only data.
+function fakeText(data: string): Text {
+	return { data } as Text
+}
+
 function page(lines: Array<{ text: string; y: number; end?: boolean; height?: number; x?: number }>) {
 	const content: Awaited<ReturnType<PDFPageProxy["getTextContent"]>> = {
 		items: [],
@@ -35,7 +40,7 @@ function page(lines: Array<{ text: string; y: number; end?: boolean; height?: nu
 			? {
 					from: document.text.length,
 					to: document.text.length + text.length,
-					node: { data: text } as Text,
+					node: fakeText(text),
 					offset: 0,
 				}
 			: undefined
@@ -72,7 +77,7 @@ test("automatic reading skips repeated margin lines but retains body text and li
 		expect(reading.text.slice(run.from, run.to)).toBe(run.node.data.slice(run.offset, run.offset + run.to - run.from))
 	const bodyRun = pages[0]?.runs[1]
 	if (!bodyRun) throw new Error("Expected a body run on the first page")
-	const rebound = { data: "Section 1" } as Text
+	const rebound = fakeText("Section 1")
 	bodyRun.node = rebound
 	expect(reading.runs.find((run) => reading.text.slice(run.from, run.to) === "Section 1")?.node).toBe(rebound)
 })

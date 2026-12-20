@@ -13,7 +13,6 @@ export type ReaderRequest = ReaderCommand & { session: string }
 export type ReaderResponse = { text: string | null; more?: boolean } | { error: string } | { ok: boolean }
 export type ReaderHost = (message: ReaderRequest) => Promise<ReaderResponse>
 
-/** Match a reply to its command; a text reply is never valid for a control command. */
 export function isReaderResponse(command: ReaderCommand, value: unknown): value is ReaderResponse {
 	if (value == null || typeof value !== "object") return false
 	if ("error" in value) return typeof value.error === "string"
@@ -24,7 +23,6 @@ export function isReaderResponse(command: ReaderCommand, value: unknown): value 
 	return "ok" in value && typeof value.ok === "boolean"
 }
 
-/** Validate messages at the boundary before acting on untrusted values. */
 export function isReaderRequest(value: unknown): value is ReaderRequest {
 	if (
 		value == null ||

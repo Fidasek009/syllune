@@ -18,7 +18,7 @@ type ProbeWindow = Window &
 		chrome?: Pick<typeof browser, "storage">
 	}
 
-/** Self-contained: serialized into the copied test package, never the shipped extension. */
+// pageScript serializes this function into test copies. It must not reference outer scope.
 function installAudioObservation() {
 	const probeWindow = window as ProbeWindow
 	const audio: AudioObservation = {
@@ -48,6 +48,7 @@ function installAudioObservation() {
 			document.body.dataset.probeControlChange = "message"
 	})
 	const NativeAudio = window.Audio
+	// Replace the constructor to record playback. The replacement does not match the Audio type, so cast it.
 	window.Audio = function (src?: string) {
 		if (document.body.hasAttribute("data-probe-fail-buffer")) {
 			document.body.removeAttribute("data-probe-fail-buffer")
@@ -74,14 +75,14 @@ function installAudioObservation() {
 	} as unknown as typeof Audio
 }
 
-/** Observe the real output graph; allow one explicit output failure in copied test packages only. */
+// Test copies only. This helper allows one explicit output failure.
 export async function observePlayerAudio(directory: string) {
 	await Bun.write(`${directory}/probe-audio.js`, pageScript(installAudioObservation))
 	const html = Bun.file(`${directory}/player.html`)
 	await Bun.write(html, (await html.text()).replace("<head>", '<head><script src="probe-audio.js"></script>'))
 }
 
-/** Run during active playback; native keyboard dismissal is checked by each browser driver. */
+// This check requires active playback. Drivers check keyboard dismissal.
 async function verifyVolume() {
 	const probeWindow = window as ProbeWindow
 	const settle = async (predicate: () => boolean) => {
@@ -102,8 +103,7 @@ async function verifyVolume() {
 	const extension = probeWindow.browser ?? probeWindow.chrome
 	if (!extension) throw new Error("Extension storage API is unavailable")
 	const audio = probeWindow.__probeAudio
-	// Invoke the callbacks registered with the real browser API. This verifies
-	// routing and playback, rather than pretending DOM key events are OS keys.
+	// Call the real MediaSession handlers. Synthetic DOM keys would test the wrong path.
 	const play = document.querySelector<HTMLButtonElement>("#play")
 	if (!play) throw new Error("Playback controls are missing")
 	for (const action of ["pause", "pause"] as const) audio.mediaActions.get(action)?.({ action })
@@ -113,8 +113,7 @@ async function verifyVolume() {
 	const initialStops = audio.stops
 	for (const action of ["play", "play"] as const) audio.mediaActions.get(action)?.({ action })
 	await settle(() => navigator.mediaSession.playbackState === "playing" && !play.disabled)
-	// Read-ahead may schedule the next buffer while paused; it must never stop
-	// and replace existing audio just because play/pause was delivered twice.
+	// Read-ahead may buffer while paused, but duplicate play/pause must not restart audio.
 	if (play.getAttribute("aria-label") !== "Pause" || audio.stops !== initialStops)
 		throw new Error("Media play did not resume existing audio idempotently")
 	for (const action of ["previoustrack", "nexttrack", "stop"] as const)
@@ -205,7 +204,6 @@ async function verifySpeedPanel(verifyLiveAdjustment = false) {
 	if (verifyLiveAdjustment) {
 		const speed = document.querySelector<HTMLInputElement>("#speed")
 		if (!speed) throw new Error("Playback controls are missing")
-		// Committing the current rate must keep the live control usable and focused.
 		speed.dispatchEvent(new Event("input"))
 		speed.dispatchEvent(new Event("change"))
 		await new Promise((resolve) => {
@@ -223,17 +221,15 @@ function failPlayback() {
 	const selected = document.querySelector<HTMLElement>('#voice-menu [aria-selected="true"]')
 	if (!voice || voice.disabled || !selected) throw new Error("Playback voice control is unavailable")
 	document.body.setAttribute("data-probe-fail-buffer", "")
-	// Reselect the current voice so the next output fails even when paused with buffered clips.
+	// Reselecting makes paused buffered clips fail next.
 	selected.click()
 }
 
-// Drivers still consume expressions, but every assertion above is checked by TypeScript.
 export const checkVolume = pageScript(verifyVolume)
 export const checkSpeedPanel = pageScript(verifySpeedPanel)
 export const checkSpeedFocus = pageScript(verifySpeedPanel, true)
 export const failNextPlayback = pageScript(failPlayback)
 
-/** Change speed during real playback without replacing or pausing the current audio. */
 async function verifyLiveSpeed() {
 	const observation = (window as ProbeWindow).__probeAudio
 	const audio = observation.elements.find((element) => !element.paused)

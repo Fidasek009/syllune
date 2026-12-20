@@ -2,7 +2,6 @@ import { pageScript } from "./page-script.ts"
 
 export type PdfReaderState = { status: string; player: boolean }
 
-/** Self-contained readiness sample shared by both browser probes. */
 export function pdfReaderState(): PdfReaderState {
 	return {
 		status: document.querySelector("#status")?.textContent ?? "",
@@ -16,9 +15,7 @@ export function pdfReaderReady({ status, player }: PdfReaderState) {
 	return (player && status === "") || (status.length > 0 && !/^(?:Opening PDF|Preparing text)/u.test(status))
 }
 
-// Self-contained PDF reader checks, serialized into the extension page by pageScript.
-// Each function must define its own helpers: only the function body crosses the boundary.
-
+// Callers serialize these functions. Define any helpers inside each function.
 export async function inspectPdf(target: string) {
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
 	const host = window.readAloudHost

@@ -47,7 +47,7 @@ test("domain dots remain spoken phonemes while sentence-ending periods remain pa
 
 		const sentence = "The workflow. This thesis continues."
 		expect(tokenize(sentence).words.some((word) => word && sentence.slice(word.start, word.end) === ".")).toBe(false)
-		// Positive control: the missing PDF space really does turn the period into a spoken word.
+		// With no space after the period, the period stays a spoken dot.
 		const merged = "The workflow.This thesis continues."
 		expect(tokenize(merged).words.some((word) => word && merged.slice(word.start, word.end) === ".")).toBe(true)
 		for (const sample of [

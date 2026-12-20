@@ -18,7 +18,6 @@ export const voiceStore = {
 
 export const voiceLock = (id: string) => `voice:${id}`
 
-/** The voices store holds StoredVoice values under string id keys (keyPath "id"). */
 type VoiceStoreAccess = {
 	get(key: string): IDBRequest<StoredVoice | undefined>
 	getAllKeys(): IDBRequest<Array<IDBValidKey>>
@@ -40,7 +39,7 @@ const opening = () =>
 		})
 	}))
 
-/** Resolve only after commit, including for writes whose request succeeds before abort. */
+/** Resolve on commit, not request success. */
 export async function voiceOperation<T>(
 	mode: IDBTransactionMode,
 	run: (store: VoiceStoreAccess) => IDBRequest<T>,

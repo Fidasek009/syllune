@@ -1,4 +1,4 @@
-/** Persistent keys shared by extension pages; model bytes live separately in IndexedDB. */
+/** The extension stores shared settings under these keys. Model bytes stay in IndexedDB. */
 export const localKeys = {
 	voice: "voice",
 	speed: "speed",

@@ -1,6 +1,6 @@
 import { readingPartCharacters } from "./limits.ts"
 
-/** A shorter first utterance produces audio sooner; read-ahead uses larger chunks. */
+// The first chunk stays short so the first audio starts sooner. Later chunks are larger for read-ahead.
 const firstChunkCharacters = 48
 const chunkCharacters = 240
 
@@ -26,8 +26,7 @@ export function readingChunks(text: string, language = "en"): Array<ReadingChunk
 	const chunks: Array<ReadingChunk> = []
 	let sentence = 0
 	const segmenter = new Intl.Segmenter(language, { granularity: "sentence" })
-	// Headings, list items, and Markdown paragraphs often have no final punctuation.
-	// DOM block breaks are navigation boundaries even when ICU joins those lines.
+	// Block breaks are segment breaks too. ICU may join those lines, so split them here first.
 	for (const block of text.matchAll(/[^\n]+/gu)) {
 		for (const part of segmenter.segment(block[0])) {
 			let start = block.index + part.index
@@ -40,7 +39,7 @@ export function readingChunks(text: string, language = "en"): Array<ReadingChunk
 					const boundary = text.lastIndexOf(" ", end)
 					if (boundary > start) end = boundary
 					else {
-						// A short opening must not cut a long word that previously fit.
+						// Do not cut a long word just to keep the opener short.
 						const ceiling = Math.min(start + chunkCharacters, limit)
 						const next = text.indexOf(" ", end)
 						end = next >= 0 && next < ceiling ? next : ceiling

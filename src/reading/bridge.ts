@@ -8,7 +8,7 @@ declare global {
 	}
 }
 
-/** The ordinary web-page parent is cross-origin; only the PDF reader exposes a host. */
+// Only the PDF reader exposes a host; ordinary parents are cross-origin.
 export function parentReaderHost(): ReaderHost | undefined {
 	try {
 		return window.parent !== window ? window.parent.readAloudHost : undefined

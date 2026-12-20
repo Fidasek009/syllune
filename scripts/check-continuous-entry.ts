@@ -1,7 +1,6 @@
 import type { ReaderCommand } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 
-/** Runs only in the copied player, through its normal runtime-to-source transport. */
 export function installContinuousEntryProbe() {
 	const globals = globalThis as unknown as { chrome: typeof browser; browser?: typeof browser }
 	const api = globals.browser ?? globals.chrome
@@ -43,21 +42,22 @@ export function installContinuousEntryProbe() {
 	void read("initial", expected, "document").catch((error: unknown) => report("initial", error))
 }
 
-/** Uses the installed menu route and real content-script/player transport, without a voice fixture. */
 export async function checkContinuousEntry(sourceUrl: string) {
 	const globals = globalThis as unknown as { chrome: typeof browser; browser?: typeof browser }
 	const api = globals.browser ?? globals.chrome
 	const tab = await api.tabs.create({ url: sourceUrl, active: true })
 	if (tab.id === undefined) throw new Error("Source fixture tab unavailable")
 	const tabId = tab.id
+	const wait = () =>
+		new Promise<void>((resolve) => {
+			setTimeout(resolve, 25)
+		})
 	try {
 		const deadline = performance.now() + 10_000
 		while (performance.now() < deadline) {
 			const current = await api.tabs.get(tabId)
 			if (current.status === "complete" && current.url === sourceUrl) break
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 25)
-			})
+			await wait()
 		}
 		await api.scripting.executeScript({ target: { tabId }, files: ["/content-scripts/reader.js"] })
 		const [selection] = await api.scripting.executeScript({
@@ -119,9 +119,7 @@ export async function checkContinuousEntry(sourceUrl: string) {
 			lastState = state?.result
 			if (state?.result?.error) throw new Error(state.result.error)
 			if (state?.result?.done) return { initialMenuScope: true, playSelectionScope: true, scopeTextPreserved: true }
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 25)
-			})
+			await wait()
 		}
 		throw new Error(`Installed continuous entry did not complete: ${JSON.stringify(lastState)}`)
 	} finally {

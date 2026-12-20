@@ -2,7 +2,7 @@ import type { browser } from "wxt/browser"
 
 import { pageScript } from "./page-script.ts"
 
-/** Self-contained: prepended to the copied background bundle to observe production routes. */
+// Callers serialize this function and prepend it to the background bundle. Keep it self-contained.
 function installBackgroundProbe() {
 	type Trace = Record<string, unknown>
 	const globals = globalThis as unknown as { browser?: typeof browser; chrome?: typeof browser }
@@ -118,7 +118,7 @@ function installBackgroundProbe() {
 	}
 }
 
-/** Invoke the installed background menu listener in copied test packages only. */
+// Apply this only to copied test packages. Never instrument a shipped build.
 export async function observeContextMenu(directory: string) {
 	const file = Bun.file(`${directory}/background.js`)
 	const source = await file.text()
@@ -127,7 +127,7 @@ export async function observeContextMenu(directory: string) {
 	if ([...source.matchAll(registration)].length !== 1) throw new Error("The background menu registration changed")
 	if ([...source.matchAll(actionRegistration)].length !== 1)
 		throw new Error("The background action registration changed")
-	// Observe the compiled registration without replacing browser-owned API objects.
+	// Rewrite the registrations. Do not replace browser APIs.
 	const instrumented = source
 		.replace(registration, "__probeAddContextMenu(")
 		.replace(actionRegistration, "__probeAddAction(")

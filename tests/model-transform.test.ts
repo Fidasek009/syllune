@@ -148,7 +148,6 @@ test("duplicate graph operations share a value while keeping exported and nonsta
 	expect(result.graph.node[3]?.input).toEqual(["first-shape", "output", "custom-shape"])
 	expect(result.graph.valueInfo).toEqual([{ name: "first-shape" }])
 
-	// A nested graph can capture a value by name even without an explicit node input.
 	original.graph.node.push({
 		opType: "If",
 		input: ["predicate"],

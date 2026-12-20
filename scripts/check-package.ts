@@ -1,13 +1,13 @@
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 
-import { buildVersion, parseVersion } from "./release-version"
+import { buildVersion } from "./release-version"
 
 const browser = process.env.TARGET_BROWSER
 if (browser !== "chrome" && browser !== "firefox") throw new Error("Invalid TARGET_BROWSER")
 const version = buildVersion()
-parseVersion(version)
 const root = process.argv[2] ?? join(import.meta.dir, "..")
+// Bun parses JSON without a known shape. The checks below use only these fields.
 const manifest = (await Bun.file(join(root, ".output", `${browser}-mv3`, "manifest.json")).json()) as {
 	manifest_version?: number
 	version?: string

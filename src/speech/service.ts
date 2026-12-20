@@ -13,7 +13,6 @@ type SpeechBackend = {
 	dispose(): void
 }
 
-/** The browser shares one speech engine. The reading tab owns audio and the source page. */
 export class SpeechService {
 	private owner = ""
 	private generation = 0
@@ -80,8 +79,7 @@ export class SpeechService {
 		this.owner = ""
 		this.generation++
 		this.engine.clearClips()
-		// The owning host's lifetime clock controls model disposal. Source text
-		// is cleared immediately; there is no competing service retention timer.
+		// SpeechHostLifetime controls when the engine is disposed. release() only clears clips.
 	}
 	dispose() {
 		this.owner = ""

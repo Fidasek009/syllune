@@ -43,8 +43,7 @@ test("Bun invokes the local scanner on frozen installs and stops before installi
 		expect((await install("--lockfile-only")).code).toBe(0)
 		const lock = await Bun.file(join(directory, "bun.lock")).text()
 		const scannerPath = new URL("../scripts/dependency-age-scanner.ts", import.meta.url).pathname
-		// Simulate registry timestamps, while exercising Bun's actual hook and
-		// frozen lockfile handling rather than calling scan() directly.
+		// Test Bun's actual hook, not scan() directly.
 		await Bun.write(
 			join(directory, "scanner.ts"),
 			`import { scanner } from ${JSON.stringify(scannerPath)};

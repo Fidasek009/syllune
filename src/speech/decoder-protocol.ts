@@ -1,5 +1,3 @@
-/** Speech worker to vocoder worker contract, validated on both sides. */
-
 export type DecoderRequest =
 	| { id: number; type: "load"; model: ArrayBuffer }
 	| { id: number; type: "decode"; latent: Float32Array<ArrayBuffer>; dims: [number, number, number] }
@@ -34,10 +32,5 @@ export function isDecoderResponse(value: unknown): value is DecoderResponse {
 	if (value.ok === false) return "error" in value && typeof value.error === "string"
 	if (!("type" in value)) return false
 	if (value.type === "load") return "loadMs" in value && typeof value.loadMs === "number" && value.loadMs >= 0
-	return (
-		value.type === "decode" &&
-		"pcm" in value &&
-		ArrayBuffer.isView(value.pcm) &&
-		Object.prototype.toString.call(value.pcm) === "[object Float32Array]"
-	)
+	return value.type === "decode" && "pcm" in value && isFloat32Array(value.pcm)
 }

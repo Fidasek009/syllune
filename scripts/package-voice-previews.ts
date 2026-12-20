@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { currentPreview, type PreviewRecord } from "./voice-preview-catalog.ts"
 
-/** Maintainer-only delivery; recordings never enter WXT's public directory. */
+/** Recordings ship outside WXT's public directory. */
 export async function packageVoicePreviews(root = process.cwd()) {
 	const records = (await Bun.file(`${root}/voice-previews/catalog.json`).json()) as Record<string, PreviewRecord>
 	for (const voice of voices) {
@@ -37,8 +37,6 @@ if (import.meta.main) {
 		throw new Error("Use no arguments to package recordings, or a full published Git commit to pin delivery")
 	const { destination, hashes } = await packageVoicePreviews()
 	if (revision) {
-		// Verify public delivery before changing production URLs. Maintainer traffic
-		// is explicit; the extension itself fetches only on a preview action.
 		const entries = Object.entries(hashes)
 		let next = 0
 		await Promise.all(

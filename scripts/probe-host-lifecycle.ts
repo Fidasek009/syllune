@@ -24,9 +24,7 @@ type HostFixtureWindow = Window &
 		__hostFixture?: HostFixtureState
 	}
 
-// These functions execute on the copied player.html, preserving production sender
-// validation. The synthetic client holds exactly the same port as a paused player;
-// this isolates document lifetime without downloading or running a voice model.
+// The probe runs this on the copied player page. That page keeps sender validation and needs no model.
 async function prepareHost() {
 	const fixture = window as HostFixtureWindow
 	const response: unknown = await fixture.chrome.runtime.sendMessage({ type: "prepare-speech-host" })
@@ -44,8 +42,7 @@ async function connectHostClient() {
 	port.onDisconnect.addListener(() => {
 		state.disconnected = true
 	})
-	// A cancel from a client without an owned model returns cancelled. Receiving
-	// that reply proves the production host accepted the port, without inference.
+	// The cancel reply proves the host accepted the port. The probe sends no speech request.
 	return new Promise<boolean>((resolve, reject) => {
 		const timer = setTimeout(() => reject(new Error("Speech host did not accept the client")), 5000)
 		port.onMessage.addListener((response: unknown) => {
@@ -114,6 +111,8 @@ async function speakThroughFixtureHost(): Promise<FixtureSpeechResult> {
 	}
 }
 
+// pageScript serializes this function and writes it into the offscreen page.
+// The DOM types do not declare the chrome global, so the cast reads it.
 function installOffscreenPolicyProbe() {
 	type Reply = {
 		ok: boolean
@@ -127,6 +126,7 @@ function installOffscreenPolicyProbe() {
 			const before = await send({ type: "speech-gpu-available" })
 			await send({ type: "speech-gpu-failed" })
 			const after = await send({ type: "speech-gpu-available" })
+			// The offscreen page has no storage access at runtime, though the types declare it.
 			return {
 				storageUnavailable: (api as { storage?: unknown }).storage === undefined,
 				before: before.ok,
@@ -134,6 +134,7 @@ function installOffscreenPolicyProbe() {
 			}
 		})()
 	}
+	// The browser types expect their own message type. This probe validates the unknown message itself first.
 	api.runtime.onMessage.addListener(listener as Parameters<typeof api.runtime.onMessage.addListener>[0])
 }
 
@@ -152,8 +153,7 @@ const fixtureServer = fixtureModel
 				}),
 		})
 	: undefined
-// Rebuild only the production offscreen entrypoint with shortened test deadlines.
-// The broker, client validation, service and lifecycle implementation remain real.
+// This fixture shortens only the deadlines. The broker and lifecycle code stay unchanged.
 const shortened = Bun.env.HOST_LIFECYCLE_REAL_TIME !== "1"
 const retentionMs = shortened ? 1600 : 120_000
 const leaseMs = shortened ? 700 : 10_000
@@ -215,7 +215,6 @@ try {
 		const config = parsedConfig
 		await view.evaluate(pageScript(installFixtureVoice, sourceHash, fixtureServer.url.href, config))
 		const speech = await view.evaluate<FixtureSpeechResult>(pageScript(speakThroughFixtureHost))
-		// Reset only the fixture flag to prove both directions of persistence.
 		await view.evaluate("chrome.storage.session.remove('speechGpuFailed')")
 		const policy = await view.evaluate<{ storageUnavailable: boolean; before: boolean; after: boolean }>(
 			"chrome.runtime.sendMessage({type:'probe-offscreen-policy'})",
@@ -246,8 +245,7 @@ try {
 	assert(reopened && reopened.targetId !== initial.targetId, "A fresh host was not created after idle closure")
 	await view.evaluate<boolean>(pageScript(connectHostClient))
 	await view.evaluate<boolean>(pageScript(disconnectHostClient))
-	// Reserve just before expiration, then deliberately leave the connect gap
-	// extending beyond the old disconnect deadline. Closure must lose the race.
+	// Reserve before expiry. The connect gap crosses the old deadline, so the host must stay open.
 	await Bun.sleep(Math.max(0, retentionMs - leaseMs / 2))
 	await view.evaluate<boolean>(pageScript(prepareHost))
 	await Bun.sleep(leaseMs * 0.75)

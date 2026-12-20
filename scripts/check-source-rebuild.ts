@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 
 import { buildVersion } from "./release-version"
 
-// Different checkout AND install/cache paths expose machine-dependent bundle output.
+// Keep source and extracted trees apart. One shared tree would hide rebuild differences.
 const version = buildVersion()
 const original = resolve(import.meta.dir, `../.output/read-aloud-${version}-firefox.zip`)
 const sources = resolve(import.meta.dir, `../.output/read-aloud-${version}-sources.zip`)
@@ -17,7 +17,7 @@ try {
 	await Bun.$`unzip -q ${original} -d ${extracted}`.quiet()
 	const env = {
 		...process.env,
-		// Reviewers do not have the originating Actions/tag environment.
+		// Reviewers lack the Actions/tag environment.
 		GITHUB_REF_TYPE: undefined,
 		GITHUB_REF_NAME: undefined,
 		RELEASE_VERSION: manifest.version,

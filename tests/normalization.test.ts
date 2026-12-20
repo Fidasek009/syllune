@@ -22,7 +22,7 @@ test("PDF selection follows late text-layer binding through normalization and sl
 	const firstNode = nodes[0]
 	const lastNode = nodes[1]
 	if (!firstNode || !lastNode) throw new Error("Expected two text nodes")
-	// selectionBounds only reads these Range fields.
+	// selectionBounds reads only these Range fields.
 	const fields: Pick<
 		Range,
 		| "collapsed"
@@ -39,7 +39,7 @@ test("PDF selection follows late text-layer binding through normalization and sl
 		startOffset: 0,
 		endContainer: lastNode,
 		endOffset: 9,
-		intersectsNode: (node: Node) => nodes.includes(node as Text),
+		intersectsNode: (node: Node) => nodes.some((candidate) => candidate === node),
 	}
 	const range = fields as Range
 	const canonicalSelection = selectionBounds(canonical, range)

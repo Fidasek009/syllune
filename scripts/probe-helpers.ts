@@ -2,8 +2,7 @@ import { $ } from "bun"
 
 export const projectRoot = Bun.fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/u, "")
 
-// Bun.WebView's disposable fixture profiles have no real credentials. Avoid
-// waiting for the desktop password store in headless Linux automation.
+// Fixture profiles have no credentials; skip the desktop password store.
 const chromeTestProfileArguments = ["--password-store=basic"] as const
 
 export function assert(condition: unknown, message: string): asserts condition {
@@ -63,7 +62,6 @@ export async function copyProbeExtension(browser: "chrome" | "firefox", destinat
 
 const chromeProfiles = new WeakMap<Bun.WebView, string>()
 
-/** Identical isolated Chromium launch policy for product and fixture probes. */
 export async function createChromeProbe(extension: string, extraArguments: Array<string> = []) {
 	const executable = await chromeExecutable()
 	const directory = `${projectRoot}/.cache/browser-profiles/${crypto.randomUUID()}`
@@ -86,15 +84,13 @@ export async function createChromeProbe(extension: string, extraArguments: Array
 	return view
 }
 
-/** Close the browser before deleting only the fixture directory we created. */
 export async function closeChromeProbe(view: Bun.WebView) {
 	view.close()
 	Bun.WebView.closeAll()
 	const directory = chromeProfiles.get(view)
 	if (directory) {
 		chromeProfiles.delete(view)
-		// Chromium shutdown can briefly keep writing profile files after close.
-		// Retry deletion of this disposable profile instead of failing a valid probe.
+		// Chromium may still write profile files after close.
 		for (let attempt = 0; ; attempt++) {
 			const result = await $`rm -rf ${directory}`.quiet().nothrow()
 			if (result.exitCode === 0) break

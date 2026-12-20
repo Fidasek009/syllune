@@ -19,7 +19,7 @@ import "./style.css"
 
 const session = location.hash.slice(1)
 const readerHost = parentReaderHost()
-// Firefox exposes runtime messaging, but not tabs, to this embedded extension frame.
+// Firefox has no tabs access in embedded frames.
 const canReadCurrentTab = !readerHost && import.meta.env.BROWSER !== "firefox"
 const currentTab = canReadCurrentTab ? browser.tabs.getCurrent().catch(() => undefined) : undefined
 async function send(command: ReaderCommand): Promise<ReaderResponse> {
@@ -63,7 +63,7 @@ const setup = element<HTMLAnchorElement>("#setup")
 const volume = element<HTMLInputElement>("#volume")
 const volumePanel = element<HTMLDivElement>("#volume-panel")
 const speedPanel = element<HTMLDivElement>("#speed-panel")
-// The reader frame is sized to the bar, so an open menu has to grow it like a panel.
+// The embedded frame is bar-sized, and panels grow it.
 const panels = [
 	[speedPanel, rate],
 	[volumePanel, button("sound")],
@@ -136,10 +136,9 @@ function updateControls() {
 	play.disabled = !hasVoices || busy
 	previous.disabled = !hasVoices || busy || !controller.canPrevious
 	next.disabled = !hasVoices || busy || !controller.canNext
-	// Voice and speed stay usable while a model loads, so a slow load can be
-	// replaced without closing the reader. A pending selection response still locks them.
+	// A slow load must stay replaceable, so preparing does not lock the controls.
 	const locked = !hasVoices || state.kind === "selecting"
-	// Dismiss before disabling: never leave a disabled, focused slider in an open popover.
+	// Dismiss first so the code does not leave a focused slider disabled in an open popover.
 	if (locked && speedPanel.matches(":popover-open")) {
 		speedPanel.hidePopover()
 		if (document.activeElement === speed || document.activeElement === rate)
@@ -179,7 +178,7 @@ function resizeBar() {
 		const top = height + 8
 		panel.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, anchor.left + anchor.width / 2 - width / 2))}px`
 		panel.style.top = `${top}px`
-		// The frame stops growing at readerMaxHeight, so the menu scrolls inside it.
+		// The frame height stops at readerMaxHeight, so the menu scrolls inside the frame.
 		if (panel === voiceMenuElement)
 			panel.style.setProperty("--choice-available-height", `${Math.max(0, readerMaxHeight - top - 8)}px`)
 		height = panel.getBoundingClientRect().bottom + 12
@@ -194,7 +193,6 @@ function resizeBar() {
 	}).catch(() => {})
 }
 for (const [panel] of panels) panel.addEventListener("toggle", resizeBar)
-// Focus the slider when its panel opens, so the arrow keys reach it at once.
 for (const [panel, slider] of [
 	[speedPanel, speed],
 	[volumePanel, volume],
@@ -280,9 +278,9 @@ async function refreshVoices(
 			label: `${voice.name} · ${qualityLabel(voice.quality)} · ${languageLabel(voice)}`,
 		}))
 	let choice: string | undefined
-	// A voice the user picked in this reader outranks the stored preference snapshot.
+	// The current choice wins over the stored preference.
 	for (const preferred of [previousChoice, preferences.voice]) {
-		// Earlier releases stored a speaker suffix after the voice ID.
+		// Legacy IDs appended a speaker suffix.
 		const id = typeof preferred === "string" ? preferred.split("#")[0] : undefined
 		if (id && voiceChoices.some((entry) => entry.value === id)) {
 			choice = id
@@ -327,8 +325,7 @@ window.addEventListener("keydown", (event) => {
 async function initialize() {
 	if (controller.closed) return
 	const began = performance.now()
-	// Stored preferences fill only the controls the user has not touched while
-	// this source and the voice list were loading.
+	// Do not overwrite the controls the user touched while loading.
 	const speedAtStart = speed.value
 	const volumeAtStart = volume.value
 	controller.prepare()

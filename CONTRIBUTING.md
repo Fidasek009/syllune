@@ -1,63 +1,49 @@
 # Contributing to Syllune
 
-See the [README](README.md) for the product introduction and [AGENTS.md](AGENTS.md) for product principles and working rules. The [product brief](docs/product-brief.md) records agreed behavior; [acceptance status](docs/feasibility-status.md) records remaining verification work.
+The [README](README.md) introduces the product. [AGENTS.md](AGENTS.md) states the product principles and the working rules. The [product brief](docs/product-brief.md) records the agreed behavior; [Known issues](docs/known-issues.md) records the verification work that remains.
 
 ## Load a development build
 
-Build with the commands below, then load `.output/chrome-mv3/` as an unpacked extension in Chrome developer mode. In Firefox, use `about:debugging` for a temporary development build; normal installation requires an AMO-signed package. A successful build does not establish store or product acceptance.
-
-Keep permanent extension IDs, storage keys and release archive names stable.
+You build the extension with the scripts in [package.json](package.json). In Chrome, you load `.output/chrome-mv3/` as an unpacked extension in developer mode. In Firefox, you use `about:debugging` to load a temporary development build; a normal installation needs an AMO-signed package. A successful build does not prove store acceptance or product acceptance. You keep the permanent extension IDs, storage keys and release archive names stable.
 
 ## Development
 
-Use **Bun 1.5.0**. `package.json` pins the exact version and `@types/bun` tracks it; bump both together. The runtime, dependency management, tests, type checks, formatter, linter, and tooling all use Bun. WXT's framework build runs under Bun.
+You use the version of Bun that `package.json` pins. Bun provides the runtime. Bun also manages dependencies and runs the tests, the type checks, the formatter, the linter and the tooling. Bun runs the WXT build.
 
 ```sh
 bun install --frozen-lockfile
-bun run typecheck
-bun run test
-bun run lint
-bun run format:check
-bun run build
-bun run build:firefox
 ```
 
-`bun install` runs `wxt prepare`, which generates `.wxt/`; the typecheck config extends it, so run install (or `bun run prepare`) before typechecking on a fresh checkout. Tests and probes resolve the `@/` alias from the checked-in `tsconfig.json` paths.
+You then run the scripts in `package.json` (`typecheck`, `test`, `lint`, `format:check`, `build`, `build:firefox`). On a fresh checkout, you install dependencies, or you run the `prepare` script, before you run the type checks. The installation generates `.wxt/`; the typecheck configuration extends that directory.
 
-For development, use `bun run dev` or `bun run dev:firefox`. Generated browser packages go in `.output/`. `bun run format` applies the preferences in [bunfig.toml](bunfig.toml).
+For development, you use the `dev` script or the `dev:firefox` script. The build writes the generated browser packages to `.output/`. The `format` script uses the preferences in [bunfig.toml](bunfig.toml).
 
-Bun is development tooling; the finished extension must not require users to install Bun or a companion application. Model downloads must be deliberate user actions, never a side effect of opening or installing the extension.
+Bun is development tooling only. The finished extension must not require users to install Bun. The finished extension must not require users to install a companion application. A model download must be a deliberate action by the user. A model download must never happen as a side effect of opening the extension or installing the extension.
 
 ## Technical notes
 
-Model management and [original preview production](voice-previews/README.md) derive from the same complete catalog across every language and quality variant. Preview recordings are hosted separately and fetched only when you press a voice's play icon. Refresh pinned upstream catalog metadata with `bun run catalog:update`; it downloads no model weights.
+Model management derives from the complete catalog. The [original preview production](voice-previews/README.md) also derives from that same catalog. The catalog covers every language and every quality variant. The project hosts the preview recordings separately. The extension fetches a preview recording only when you press the play icon for a voice. The `catalog:update` script refreshes the pinned metadata from the upstream catalog; that script downloads no model weights.
 
-The extension uses a Piper-based speech implementation. [Research](docs/research.md) and [engineering guidance](docs/engineering.md) describe the chosen approach and outstanding gates.
+The extension uses a Piper-based speech implementation. [Engineering guidance](docs/engineering.md) describes the chosen approach and the gates that remain open.
 
 ## Licensing
 
-Original project code is [MIT](LICENSE). Third-party runtime files, model weights, and voice/preview assets retain their own licenses. The extension bundles GPL-3.0-or-later Spellophone/eSpeak NG with MIT ONNX Runtime. Original source files remain MIT; the combined bundle has GPL distribution obligations. See [NOTICE.md](NOTICE.md) and the [licensing checklist and open model/preview questions](docs/licensing.md). Run `bun run check:licenses` to verify supplied license/source materials; passing it does not establish release readiness.
+The original project code uses the [MIT](LICENSE) license. The original files remain MIT in the combined bundle. Third-party runtime files, model weights and voice and preview assets keep their own licenses. [NOTICE.md](NOTICE.md) states the bundle terms and the obligations that follow from those terms. The [licensing checklist](docs/licensing.md) records the open questions about models and previews. You run `check:licenses` to verify the license and source materials that the project supplies; a passing `check:licenses` run does not prove that the extension is ready for release.
 
 ## Browser checks
 
-After building, use `bun run probe:chrome` and `bun run probe:firefox` for isolated product probes. They deliberately download a voice and delete it again. A working audio output is required; the Linux VM uses a private test sink via `bun scripts/with-test-audio.ts scripts/probe-product-firefox.ts`. The helper expects extracted Ubuntu PulseAudio test binaries under `.cache/test-audio/pulse/`; it installs no system service and is never part of the extension.
-
-`bun run probe:pdf` requires the deliberately fetched thesis bytes in `.cache/benchmarks/muni-thesis.pdf`. Its evidence covers PDF rendering/text mapping, not full speech acceptance. See [current status](docs/feasibility-status.md) for exact limits.
-
-`bun run probe:continuous` checks continuous selections in Chrome without voice downloads or a cached thesis. Add `--firefox` for Firefox; `GECKODRIVER` and `FIREFOX_BINARY` can select locally installed test binaries. It checks the installed web menu and player transport, oversized web extraction, PDF selection before later pages are indexed, replacement, and highlighting. It uses isolated test copies, a localhost grant, simulated menu events, and a generated three-page PDF. Chrome's disposable probe runs without its sandbox for the Linux test environment. These checks do not measure speech synthesis, audible continuity, native menu activation, or target-device latency.
+- The `probe:chrome` script and the `probe:firefox` script run isolated product probes. Each probe downloads a voice deliberately and deletes that voice again. You need a working audio output for these probes. The file `scripts/with-test-audio.ts` defines the Linux VM test-sink helper and the prerequisites for that helper. That helper installs no system service; the helper is never part of the extension.
+- The `probe:pdf` evidence shows that PDFs render and that the extension maps PDF text. It does not cover full speech acceptance. The file `scripts/probe-pdf.ts` defines the cached thesis path and `PDF_SOURCE_URL`. [Engineering benchmarks](docs/engineering.md#pdf-benchmarks) state the exact limits of this evidence. The test does not click the native permission dialog in the browser. In a normal browser, the new PDF tab may ask you for access to the site of the PDF. That request is optional site access. It is not an all-sites grant at installation time.
+- The `probe:continuous` script checks continuous selections in Chrome. It downloads no voices for this check. It uses no cached thesis for this check. You pass `--firefox` to run this check in Firefox. The script checks the installed web menu and the player transport. The script checks the extraction of oversized web pages. The script checks PDF selection before the extension indexes later pages. The script checks replacement and word highlighting. The script uses simulated menu events and a generated three-page PDF. The script does not measure speech synthesis. The script does not measure audible continuity, native menu activation or latency on a target device.
 
 ## Voice management
 
-The voice page exposes the full pinned catalog with search, source terms, variants, and explicit downloads. Candidates that require unsupported pronunciation engines are excluded from new downloads; older downloaded copies remain deletable. Playback controls and voice actions use icons with accessible names and tooltips. The bar's gear opens voice management, and right-clicking the browser extension action exposes its Options page.
-
-## PDF checks
-
-For a live PDF fetch check, use `PDF_SOURCE_URL=https://is.muni.cz/th/wdhgd/bc.pdf bun run probe:pdf`. The test checks access recovery in a fresh ungranted profile, then uses a narrow grant in a separate test copy; it does not click the browser's native permission dialog. In your normal browser, the new PDF tab may ask for access to the PDF's site. This is optional site access, not an install-time all-sites grant.
+The voice page shows the full pinned catalog in `src/speech/catalog.ts`. You download a voice by an explicit action. Syllune excludes candidates that need unsupported pronunciation engines from new downloads; you can still delete older downloaded copies of those voices.
 
 ## Local diagnostics
 
-Local timing/backend diagnostics are available from the extension page's developer console with `await browser.storage.local.get("lastSpeechPerformance")` (use `chrome` in Chrome). They contain no reading text. Cold initialization is still over the acceptance budget; do not interpret one VM run as a benchmark.
+You can read local timing diagnostics and backend diagnostics in the developer console of the extension page. You run `await browser.storage.local.get("lastSpeechPerformance")`. You use `chrome` instead of `browser` in Chrome. The diagnostics contain no reading text. You must not treat one VM run as a benchmark.
 
 ## CI and publishing
 
-A pushed stable `vX.Y.Z` tag sets the version for both browser manifests and all archives, runs CI, submits those exact packages to Chrome Web Store and Firefox AMO for automatic publication after approval, then automatically publishes the GitHub release. No package-version bump or manual GitHub release step is required. Releases also attach an agent-created store package containing original artwork, real screenshots, listing/privacy copy and icon source. Store accounts/credentials and existing license/product acceptance work must be completed before real publication. See [release engineering](docs/releasing.md), [store package](store/listing.md), [privacy policy](PRIVACY.md), and [reviewer build instructions](SOURCE_CODE_REVIEW.md).
+A pushed stable `vX.Y.Z` tag is the sole version authority for both browser manifests and for all archives. [Release engineering](docs/releasing.md) owns the CI flow, the store submission flow and the GitHub release flow. You do not need to bump the package version. You do not need a manual GitHub release step. Each release attaches a store package. That package contains artwork, screenshots, listing and privacy copy, and the icon source. You can read about that package in [store package](store/listing.md). You complete the store accounts and credentials, the existing license work and the existing product acceptance work before you publish the extension for real. You can also read the [privacy policy](PRIVACY.md) and the [reviewer build instructions](SOURCE_CODE_REVIEW.md).

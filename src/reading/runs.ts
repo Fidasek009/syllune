@@ -1,6 +1,6 @@
 import type { TextRun } from "./document.ts"
 
-/** Project offsets while retaining the source's live DOM binding (PDF layers bind lazily). */
+// PDF layers bind text nodes late, so read run.node on each access instead of storing the node.
 export function projectRun(run: TextRun, from: number, to: number, offset: number): TextRun {
 	return {
 		from,

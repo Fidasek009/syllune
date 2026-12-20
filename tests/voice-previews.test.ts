@@ -93,7 +93,6 @@ test("resume verifies actual recording bytes and exact recipe before skipping wo
 		renderer: "test",
 	}
 	expect(await currentPreview(voice, record, root, "renderer")).toBe(true)
-	// Delivery and unrelated bundle changes preserve already verified recordings.
 	expect(await currentPreview(voice, record, root)).toBe(true)
 	for (const change of [
 		{ text: "old text" },

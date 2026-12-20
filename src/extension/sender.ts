@@ -1,4 +1,4 @@
-/** Only browser-supplied MessageSender fields belong in this check, never message payload fields. */
+/** The browser supplies these sender fields. Never trust payload fields. */
 type ExtensionSender = {
 	id?: string
 	url?: string
@@ -27,7 +27,7 @@ export function isExtensionPageSender(
 	}
 }
 
-/** Background workers/pages have no tab and can omit URL in browser-supplied sender metadata. */
+/** Workers/pages have no tab and may omit URL. */
 export function isExtensionBackgroundSender(
 	sender: ExtensionSender | undefined,
 	extensionId: string,

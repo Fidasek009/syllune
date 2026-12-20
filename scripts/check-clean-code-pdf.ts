@@ -18,8 +18,7 @@ async function checkCleanCodePdfInBrowser() {
 	const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)))]
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("")
-	// Derived from the pinned PDF with only its first numbered margin lines removed.
-	// Page 26 stays intact because it contains rotated text. No body text is omitted.
+	// Hash strips only first numbered margin lines; p.26 rotated text stays intact.
 	if (hash !== "ef1b22a2a66c7d209f6eb4a82bc6be2cd8a74f0e77a527468b7eca2ebd6df332")
 		throw Error("Clean Code reading text differs from the checked decoration-only extraction: " + hash)
 	if (document.querySelectorAll(".pdf-page").length !== 462) throw Error("Clean Code page count changed")
@@ -52,7 +51,6 @@ async function checkCleanCodePdfInBrowser() {
 	await host({ session, command: "selection" })
 	if ((await text()).text !== "3Bad Code") throw Error("Explicit selection filtered the visible running header")
 	selection.removeAllRanges()
-	// Restore the whole-document scope through the reader's normal entry point.
 	const api = globalThis as unknown as { chrome?: typeof Browser; browser?: typeof Browser }
 	const browser = api.browser ?? api.chrome
 	if (!browser) throw Error("Extension API is unavailable")

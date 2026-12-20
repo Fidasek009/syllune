@@ -1,4 +1,3 @@
-/** The source surface owns its live reading scope and all stale-work checks. */
 export class ReaderSession<T> {
 	id = ""
 	revision = 0
@@ -11,7 +10,7 @@ export class ReaderSession<T> {
 		return { session: this.id }
 	}
 
-	/** A later request or close always wins, even if earlier preparation finishes later. */
+	// Later invalidation wins over late-finishing capture.
 	async start(capture: () => T | Promise<T>): Promise<boolean> {
 		const request = this.invalidate()
 		const source = await capture()
