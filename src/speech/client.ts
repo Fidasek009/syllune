@@ -61,7 +61,7 @@ export class SpeechClient {
 		const port = browser.runtime.connect({ name: SPEECH_CLIENT_PORT })
 		this.port = port
 		port.onMessage.addListener((response: SpeechResponse) => {
-			if (response === null || typeof response !== "object" || !Number.isSafeInteger(response.id)) return
+			if (response == null || typeof response !== "object" || !Number.isSafeInteger(response.id)) return
 			const pending = this.pending.get(response.id)
 			if (!pending) return
 			clearTimeout(pending.timer)

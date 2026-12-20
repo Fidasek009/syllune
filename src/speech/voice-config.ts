@@ -15,7 +15,7 @@ export type VoiceConfig = {
 	phoneme_map?: Record<string, Array<string>>
 }
 export function validateConfig(value: unknown): VoiceConfig {
-	if (value === null || typeof value !== "object") throw new Error("Invalid voice configuration")
+	if (value == null || typeof value !== "object") throw new Error("Invalid voice configuration")
 	const config = value as Partial<VoiceConfig>
 	if (
 		!config.audio ||

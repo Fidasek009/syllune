@@ -22,7 +22,7 @@ export function instrumentInWorker(
 		const abort = () => finish(signal.reason ?? new DOMException("Download cancelled", "AbortError"))
 		signal.addEventListener("abort", abort, { once: true })
 		worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-			if (data === null || typeof data !== "object" || !("ok" in data)) {
+			if (data == null || typeof data !== "object" || !("ok" in data)) {
 				finish(new Error("Invalid voice preparation response"))
 				return
 			}

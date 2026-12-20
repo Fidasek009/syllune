@@ -131,7 +131,7 @@ async function decodeWindows(latent: ort.Tensor): Promise<Float32Array<ArrayBuff
 
 async function onSpeechMessage({ data }: MessageEvent<unknown>) {
 	if (
-		data === null ||
+		data == null ||
 		typeof data !== "object" ||
 		!("id" in data) ||
 		typeof data.id !== "number" ||

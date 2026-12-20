@@ -35,7 +35,7 @@ type SpeechHostHandlers = {
 export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 	return (command: unknown): Promise<unknown> | undefined => {
 		if (
-			command === null ||
+			command == null ||
 			typeof command !== "object" ||
 			!("type" in command) ||
 			typeof command.type !== "string" ||
@@ -53,7 +53,7 @@ export function speechHostDispatcher(handlers: SpeechHostHandlers) {
 }
 
 export function isSpeechHostReply(response: unknown): response is SpeechHostReply {
-	return response !== null && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
+	return response != null && typeof response === "object" && "ok" in response && typeof response.ok === "boolean"
 }
 
 /** Outgoing commands and their replies share the same contract in all hosts. */

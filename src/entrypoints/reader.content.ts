@@ -102,7 +102,7 @@ export default defineContentScript({
 		})
 		// eslint-disable-next-line typescript/no-misused-promises -- Promise return is the response mechanism
 		const onMessage: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message: unknown, sender) => {
-			if (message === null || typeof message !== "object" || !("type" in message)) return undefined
+			if (message == null || typeof message !== "object" || !("type" in message)) return undefined
 			const background = isExtensionBackgroundSender(sender, browser.runtime.id, browser.runtime.getURL("/"))
 			const player = isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), ["/player.html"])
 			if (isStartReadingMessage(message) && background) {

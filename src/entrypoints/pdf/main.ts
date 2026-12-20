@@ -292,7 +292,7 @@ function ensureLinks(state: PageState): Promise<void> {
 type PageRef = Parameters<PDFDocumentProxy["getPageIndex"]>[0]
 
 function isPageRef(value: unknown): value is PageRef {
-	if (typeof value !== "object" || value === null) return false
+	if (typeof value !== "object" || value == null) return false
 	const ref = value as { num?: unknown; gen?: unknown }
 	return typeof ref.num === "number" && typeof ref.gen === "number"
 }

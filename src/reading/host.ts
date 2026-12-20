@@ -15,7 +15,7 @@ export type ReaderHost = (message: ReaderRequest) => Promise<ReaderResponse>
 
 /** Match a reply to its command; a text reply is never valid for a control command. */
 export function isReaderResponse(command: ReaderCommand, value: unknown): value is ReaderResponse {
-	if (value === null || typeof value !== "object") return false
+	if (value == null || typeof value !== "object") return false
 	if ("error" in value) return typeof value.error === "string"
 	if ("more" in value && typeof value.more !== "boolean") return false
 	if (command.command === "document") return "text" in value && typeof value.text === "string"
@@ -27,7 +27,7 @@ export function isReaderResponse(command: ReaderCommand, value: unknown): value 
 /** Validate messages at the boundary before acting on untrusted values. */
 export function isReaderRequest(value: unknown): value is ReaderRequest {
 	if (
-		value === null ||
+		value == null ||
 		typeof value !== "object" ||
 		!("session" in value) ||
 		typeof value.session !== "string" ||

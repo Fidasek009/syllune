@@ -103,7 +103,7 @@ class SpeechSession {
 			this.rejectPending = fail
 			// eslint-disable-next-line unicorn/prefer-add-event-listener -- One in-flight request; replaced per request
 			this.worker.onmessage = ({ data }: MessageEvent<unknown>) => {
-				if (data === null || typeof data !== "object" || !("id" in data) || data.id !== id) return
+				if (data == null || typeof data !== "object" || !("id" in data) || data.id !== id) return
 				if (!isWorkerResponse(data) || (data.ok && data.type !== message.type)) {
 					fail(new Error("Invalid speech response"))
 					return

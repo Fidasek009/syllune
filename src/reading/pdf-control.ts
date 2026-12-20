@@ -4,7 +4,7 @@ export type PdfCommandResult = { ok: true } | { ok: false; error: string }
 
 export function isPdfCommandResult(value: unknown): value is PdfCommandResult {
 	return (
-		value !== null &&
+		value != null &&
 		typeof value === "object" &&
 		"ok" in value &&
 		(value.ok === true || (value.ok === false && "error" in value && typeof value.error === "string"))
@@ -13,7 +13,7 @@ export function isPdfCommandResult(value: unknown): value is PdfCommandResult {
 
 export function isPdfCommand(value: unknown): value is PdfCommand {
 	if (
-		value === null ||
+		value == null ||
 		typeof value !== "object" ||
 		!("type" in value) ||
 		value.type !== "pdf-command" ||

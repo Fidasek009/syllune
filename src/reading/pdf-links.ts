@@ -12,7 +12,7 @@ export type PdfLinkAnnotation = {
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"])
 
 export function isPdfLinkAnnotation(value: unknown): value is PdfLinkAnnotation {
-	if (typeof value !== "object" || value === null) return false
+	if (typeof value !== "object" || value == null) return false
 	const data = value as Record<string, unknown>
 	if (data.subtype !== "Link" || data.hidden === true) return false
 	const rect = data.rect
@@ -37,7 +37,7 @@ function finite(value: unknown): number | undefined {
 
 // PDF.js normalizes each quad to [minX, maxY, maxX, maxY, minX, minY, maxX, minY].
 function quadRects(value: unknown): Array<PdfRect> | undefined {
-	if (typeof value !== "object" || value === null || !("length" in value)) return undefined
+	if (typeof value !== "object" || value == null || !("length" in value)) return undefined
 	const points = value as ArrayLike<unknown>
 	if (points.length === 0 || points.length % 8 !== 0) return undefined
 	const rects: Array<PdfRect> = []
@@ -59,7 +59,7 @@ export function linkRects(link: PdfLinkAnnotation): ReadonlyArray<PdfRect> {
 
 function destinationMode(dest: ReadonlyArray<unknown>): unknown {
 	const mode = dest[1]
-	return typeof mode === "object" && mode !== null && "name" in mode ? (mode as { name?: unknown }).name : undefined
+	return typeof mode === "object" && mode != null && "name" in mode ? (mode as { name?: unknown }).name : undefined
 }
 
 /** PDF user-space y of the view top, or undefined when the destination page starts at the top. */

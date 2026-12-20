@@ -160,7 +160,7 @@ export default defineBackground(() => {
 					return
 				}
 				if (
-					result !== null &&
+					result != null &&
 					typeof result === "object" &&
 					"error" in result &&
 					typeof result.error === "string" &&
@@ -236,11 +236,11 @@ export default defineBackground(() => {
 	browser.runtime.onMessage.addListener((message: unknown, sender) => {
 		if (
 			!isExtensionPageSender(sender, browser.runtime.id, browser.runtime.getURL("/"), ["/player.html"]) ||
-			message === null ||
+			message == null ||
 			typeof message !== "object" ||
 			!("type" in message) ||
 			message.type !== readingMessages.reader ||
-			sender.tab?.id === undefined
+			sender.tab?.id == null
 		)
 			return undefined
 		if (!isReaderMessage(message)) return Promise.resolve({ error: "Invalid reading request." })

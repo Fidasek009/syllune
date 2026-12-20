@@ -32,7 +32,7 @@ export type WorkerResponse =
 
 /** Validate data received across the worker boundary, including the stored model config. */
 export function isWorkerRequest(value: unknown): value is WorkerRequest {
-	if (value === null || typeof value !== "object" || !("type" in value)) return false
+	if (value == null || typeof value !== "object" || !("type" in value)) return false
 	if (value.type === "synthesize") return speechRequest(value) && value.type === "synthesize"
 	if (
 		value.type !== "load" ||
@@ -57,7 +57,7 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
 
 export function isWorkerResponse(value: unknown): value is WorkerResponse {
 	if (
-		value === null ||
+		value == null ||
 		typeof value !== "object" ||
 		!("id" in value) ||
 		!Number.isSafeInteger(value.id) ||
@@ -86,7 +86,7 @@ export function isWorkerResponse(value: unknown): value is WorkerResponse {
 		Array.isArray(value.words) &&
 		value.words.every(
 			(word: unknown) =>
-				word !== null &&
+				word != null &&
 				typeof word === "object" &&
 				"start" in word &&
 				typeof word.start === "number" &&

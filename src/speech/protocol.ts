@@ -21,7 +21,7 @@ export type VoiceChange = {
 }
 export function isVoiceChange(value: unknown): value is VoiceChange {
 	return (
-		value !== null &&
+		value != null &&
 		typeof value === "object" &&
 		"id" in value &&
 		typeof value.id === "string" &&
@@ -50,7 +50,7 @@ export type SpeechResponse = {
 }
 export function speechRequest(value: unknown): value is SpeechRequest {
 	if (
-		value === null ||
+		value == null ||
 		typeof value !== "object" ||
 		!("id" in value) ||
 		!Number.isSafeInteger(value.id) ||

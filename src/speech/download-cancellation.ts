@@ -16,7 +16,7 @@ export function voiceDownloadCancellation(id: string, signal: AbortSignal): { si
 	channel.addEventListener("message", (event: MessageEvent<unknown>) => {
 		const value = event.data
 		if (
-			value !== null &&
+			value != null &&
 			typeof value === "object" &&
 			"id" in value &&
 			value.id === id &&
