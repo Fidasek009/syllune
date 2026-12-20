@@ -159,14 +159,8 @@ export default defineBackground(() => {
 					await openPdf({ tabId, sourceUrl: result.pdf })
 					return
 				}
-				if (
-					result != null &&
-					typeof result === "object" &&
-					"error" in result &&
-					typeof result.error === "string" &&
-					result.error
-				)
-					throw new Error(result.error)
+				if (result != null && typeof result === "object" && "error" in result && Boolean(result.error))
+					throw new Error(typeof result.error === "string" ? result.error : "This page cannot be read here.")
 				await browser.storage.session.set({ [readingKeys.currentTab]: tabId })
 			} catch (error) {
 				await browser.action.setBadgeText({ tabId, text: "!" })

@@ -37,7 +37,7 @@ function fixture(
 			let messageListener: ((event: MessageEvent<unknown>) => void) | undefined
 			const worker: SpeechWorker = {
 				addEventListener(type, listener) {
-					messageListener = type === "message" ? (listener as (event: MessageEvent<unknown>) => void) : undefined
+					if (type === "message") messageListener = listener as (event: MessageEvent<unknown>) => void
 				},
 				terminate: () => {
 					state.terminated = true

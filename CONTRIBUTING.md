@@ -10,16 +10,19 @@ Keep permanent extension IDs, storage keys and release archive names stable.
 
 ## Development
 
-Use **Bun 1.4.4 or newer**. The runtime, dependency management, tests, type checks, formatter, and tooling all use Bun. WXT's framework build runs under Bun.
+Use **Bun 1.5.0**. `package.json` pins the exact version and `@types/bun` tracks it; bump both together. The runtime, dependency management, tests, type checks, formatter, linter, and tooling all use Bun. WXT's framework build runs under Bun.
 
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
 bun run test
+bun run lint
 bun run format:check
 bun run build
 bun run build:firefox
 ```
+
+`bun install` runs `wxt prepare`, which generates `.wxt/`; the typecheck config extends it, so run install (or `bun run prepare`) before typechecking on a fresh checkout. Tests and probes resolve the `@/` alias from the checked-in `tsconfig.json` paths.
 
 For development, use `bun run dev` or `bun run dev:firefox`. Generated browser packages go in `.output/`. `bun run format` applies the preferences in [bunfig.toml](bunfig.toml).
 

@@ -1,6 +1,6 @@
 # Building Syllune for source review
 
-Use **Bun 1.4.4**, pinned in `package.json`, on Linux. No Node runtime, helper application or voice-model download is required for building. Install Bun using its [official instructions](https://bun.com/docs/installation).
+Use **Bun 1.5.0**, pinned in `package.json` (with `@types/bun` at the same version), on Linux. No Node runtime, helper application or voice-model download is required for building. Install Bun using its [official instructions](https://bun.com/docs/installation).
 
 From the extracted source directory:
 

@@ -63,11 +63,17 @@ export function pdfMarginLines(
 			const skewY = finiteNumber(transform[2])
 			const translateX = finiteNumber(transform[4])
 			const translateY = finiteNumber(transform[5])
-			if (skewX === undefined || skewY === undefined || translateX === undefined || translateY === undefined) return []
+			if (skewX === undefined || skewY === undefined || translateX === undefined || translateY === undefined) {
+				if (item.hasEOL) line = undefined
+				continue
+			}
 			const point: ReadonlyArray<unknown> = viewport.convertToViewportPoint(translateX, translateY)
 			const x = finiteNumber(point[0])
 			const y = finiteNumber(point[1])
-			if (x === undefined || y === undefined) return []
+			if (x === undefined || y === undefined) {
+				if (item.hasEOL) line = undefined
+				continue
+			}
 			if (item.dir === "ttb" || Math.abs(skewX) > 0.01 || Math.abs(skewY) > 0.01) {
 				return []
 			}

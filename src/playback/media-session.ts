@@ -9,6 +9,7 @@ export function bindMediaSession(
 	const registered: Array<MediaSessionAction> = []
 	const supported = ["play", "pause", "previoustrack", "nexttrack", "stop"] as const
 	for (const action of supported) {
+		if (actions[action] == null) continue
 		try {
 			session?.setActionHandler(action, actions[action])
 			registered.push(action)

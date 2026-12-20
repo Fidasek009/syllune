@@ -279,8 +279,11 @@ function render() {
 						},
 						async () => {
 							const preferences = await browser.storage.local.get(localKeys.voice)
+							const storedVoice = preferences[localKeys.voice]
 							await browser.storage.local.set({
-								...(preferences[localKeys.voice] === undefined && { [localKeys.voice]: voice.id }),
+								...((storedVoice == null || storedVoice === "" || storedVoice === false || storedVoice === 0) && {
+									[localKeys.voice]: voice.id,
+								}),
 								[localKeys.voiceChange]: { id: voice.id, deleted: false, revision: crypto.randomUUID() },
 							})
 						},

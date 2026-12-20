@@ -5,7 +5,13 @@
 		"noUncheckedIndexedAccess": true,
 		"exactOptionalPropertyTypes": true,
 		"noUnusedLocals": true,
-		"noUnusedParameters": true
+		"noUnusedParameters": true,
+		"paths": {
+			"@": ["./src"],
+			"@/*": ["./src/*"],
+			"@@": ["."],
+			"@@/*": ["./*"]
+		}
 	},
 	"include": ["src/**/*.ts", "wxt.config.ts", ".wxt/wxt.d.ts"],
 	"exclude": ["node_modules", "lab", ".output", "src/speech/worker.ts", "src/speech/instrument-worker.ts"]

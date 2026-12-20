@@ -201,7 +201,7 @@ export class PlaybackController {
 			} else if (previous.kind === "ended") {
 				const next = await continuation()
 				if (current !== this.epoch || this.closed) return
-				if (next.text?.trim()) {
+				if (next.text != null && next.text.trim() !== "") {
 					this.scopeRevision++
 					this.extending = undefined
 					this.more = next.more ?? false
