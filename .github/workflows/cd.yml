@@ -83,10 +83,10 @@ jobs:
         if: inputs.store == 'all' || inputs.store == 'chrome'
         env:
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
-        run: bun scripts/publish-extension.ts chrome --dry-run
+        run: bun tools/publish/publish-extension.ts chrome --dry-run
       - name: Authenticate Firefox without uploading
         if: inputs.store == 'all' || inputs.store == 'firefox'
-        run: bun scripts/publish-extension.ts firefox --dry-run
+        run: bun tools/publish/publish-extension.ts firefox --dry-run
 
   publish:
     name: Publish (${{ matrix.browser }})
@@ -132,10 +132,10 @@ jobs:
           CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
-        run: bun scripts/publish-extension.ts chrome --publish
+        run: bun tools/publish/publish-extension.ts chrome --publish
       - name: Create or update Firefox listing and submit reviewer sources
         if: matrix.browser == 'firefox'
-        run: bun scripts/publish-extension.ts firefox --publish
+        run: bun tools/publish/publish-extension.ts firefox --publish
         env:
           FIREFOX_EXTENSION_ID: ${{ vars.FIREFOX_EXTENSION_ID }}
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}

@@ -1,9 +1,9 @@
-import { $ } from "bun"
 import { defineConfig } from "wxt"
 
-import { buildVersion } from "./scripts/release-version"
-import { adaptPdfMain } from "./scripts/runtime-adapters"
+import { prepareRuntime } from "./build/prepare-runtime"
+import { adaptPdfMain } from "./build/runtime-adapters"
 import { productDescription, productName, storeName } from "./src/extension/brand"
+import { buildVersion } from "./tools/release/release-version"
 
 export default defineConfig({
 	srcDir: "src",
@@ -24,7 +24,8 @@ export default defineConfig({
 		sourcesTemplate: "read-aloud-{{version}}-sources{{modeSuffix}}.zip",
 		includeSources: [
 			"src/**",
-			"scripts/**",
+			"build/**",
+			"tools/**",
 			"assets/brand/**",
 			"store/assets/reading-selection.png",
 			"public/**",
@@ -55,9 +56,7 @@ export default defineConfig({
 			])
 				if (!paths.includes(path)) paths.push(path)
 		},
-		"build:before": async () => {
-			await $`bun scripts/prepare-runtime.ts`.quiet()
-		},
+		"build:before": () => prepareRuntime(),
 	},
 	manifest: ({ browser }) => ({
 		name: storeName,

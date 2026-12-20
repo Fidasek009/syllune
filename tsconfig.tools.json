@@ -4,6 +4,13 @@
 		"types": ["bun"],
 		"lib": ["ESNext", "DOM", "DOM.Iterable"]
 	},
-	"include": ["scripts/**/*.ts", "tests/**/*.ts", ".wxt/types/paths.d.ts", "src/reading/bridge.ts"],
+	"include": [
+		"build/**/*.ts",
+		"e2e/**/*.ts",
+		"tests/**/*.ts",
+		"tools/**/*.ts",
+		".wxt/types/paths.d.ts",
+		"src/reading/bridge.ts"
+	],
 	"exclude": []
 }
