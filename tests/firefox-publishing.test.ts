@@ -1,4 +1,11 @@
 import { firefoxMetadata } from "@@/tools/publish/firefox-metadata"
+import {
+	type AmoFetch,
+	assertAmoCredentials,
+	attachListingAssets,
+	createAmoRequester,
+	uploadExactFirefoxPackage,
+} from "@@/tools/publish/firefox-publishing"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -71,4 +78,284 @@ test("a malformed version fails", async () => {
 	await withFixture(async (root) => {
 		await expect(firefoxMetadata("0.1", root)).rejects.toThrow("Expected stable semantic version X.Y.Z")
 	})
+})
+
+function requestUrl(input: RequestInfo | URL) {
+	return input instanceof URL ? input : new URL(input instanceof Request ? input.url : input)
+}
+
+const credentials = { issuer: "user:123:456", secret: "test-only-secret" }
+const validProfile = { id: 123, read_dev_agreement: "2026-01-01T00:00:00Z" }
+
+test.each([
+	{ id: "123", read_dev_agreement: "2026-01-01T00:00:00Z" },
+	{ id: 12.5, read_dev_agreement: "2026-01-01T00:00:00Z" },
+	{ id: 123, read_dev_agreement: null },
+	{ id: 123, read_dev_agreement: false },
+	{ id: 123, read_dev_agreement: "" },
+	{ id: 123, read_dev_agreement: "not a timestamp" },
+	{ id: 123 },
+])("AMO credential precheck rejects malformed profile %j", async (profile) => {
+	const request = createAmoRequester(credentials, {
+		fetchFn: async () => Response.json(profile),
+		pause: async () => {},
+	})
+	await expect(assertAmoCredentials(request)).rejects.toThrow("Complete AMO account setup")
+})
+
+test("AMO credential precheck accepts a complete profile", async () => {
+	const request = createAmoRequester(credentials, {
+		fetchFn: async () => Response.json(validProfile),
+		pause: async () => {},
+	})
+	await expect(assertAmoCredentials(request)).resolves.toBeUndefined()
+})
+
+test("AMO requests honor Retry-After seconds on 429", async () => {
+	let calls = 0
+	const waits: Array<number> = []
+	const request = createAmoRequester(credentials, {
+		fetchFn: async () => {
+			calls++
+			return calls < 3
+				? new Response("{}", { status: 429, headers: { "Retry-After": "3" } })
+				: Response.json(validProfile)
+		},
+		pause: async (ms) => {
+			waits.push(ms)
+		},
+		now: () => 0,
+	})
+	await expect(assertAmoCredentials(request)).resolves.toBeUndefined()
+	expect(calls).toBe(3)
+	expect(waits).toEqual([3_000, 3_000])
+})
+
+test("AMO requests honor a Retry-After HTTP date on 429", async () => {
+	let calls = 0
+	const waits: Array<number> = []
+	const request = createAmoRequester(credentials, {
+		fetchFn: async () => {
+			calls++
+			return calls < 2
+				? new Response("{}", { status: 429, headers: { "Retry-After": new Date(120_000).toUTCString() } })
+				: Response.json(validProfile)
+		},
+		pause: async (ms) => {
+			waits.push(ms)
+		},
+		now: () => 0,
+	})
+	await expect(assertAmoCredentials(request)).resolves.toBeUndefined()
+	expect(waits).toEqual([120_000])
+})
+
+test("AMO requests give up after the 429 retry cap", async () => {
+	let calls = 0
+	const request = createAmoRequester(credentials, {
+		fetchFn: async () => {
+			calls++
+			return new Response("{}", { status: 429, headers: { "Retry-After": "0" } })
+		},
+		pause: async () => {},
+		now: () => 0,
+	})
+	await expect(assertAmoCredentials(request)).rejects.toThrow("HTTP 429")
+	expect(calls).toBe(6)
+})
+
+const attachExtensionId = "read-aloud@example.invalid"
+const attachPath = `addons/addon/${attachExtensionId}/`
+const englishCaption = "Choose an English voice before downloading it."
+const czechCaption = "Choose a Czech voice before downloading it."
+const desiredListing = {
+	name: { "en-US": "Syllune: Offline Text to Speech" },
+	summary: { "en-US": "Natural-sounding voices. On your computer." },
+}
+
+async function runAttach(
+	state: { addon: Record<string, unknown>; privacy: string | null },
+	run: (context: {
+		requests: Array<{ method: string; path: string; body: unknown }>
+		privacyPolicy: string
+	}) => Promise<void>,
+) {
+	const root = await mkdtemp(join(tmpdir(), "firefox-attach-test-"))
+	const requests: Array<{ method: string; path: string; body: unknown }> = []
+	try {
+		const iconPath = join(root, "icon-128.png")
+		const english = join(root, "voices-english.png")
+		const czech = join(root, "voices-czech.png")
+		await Bun.write(iconPath, "icon-bytes")
+		await Bun.write(english, "english-bytes")
+		await Bun.write(czech, "czech-bytes")
+		let nextPreviewId = 22
+		const fetchFn: AmoFetch = async (input, init) => {
+			const url = requestUrl(input)
+			const path = decodeURIComponent(url.pathname.replace("/api/v5/", ""))
+			const method = init?.method ?? "GET"
+			requests.push({ method, path, body: init?.body })
+			if (path === attachPath && method === "GET") return Response.json(state.addon)
+			if (path === attachPath && method === "PATCH") return Response.json({})
+			if (path === `${attachPath}eula_policy/` && method === "GET")
+				return Response.json({ privacy_policy: state.privacy === null ? null : { "en-US": state.privacy } })
+			if (path === `${attachPath}eula_policy/` && method === "PATCH") return Response.json({})
+			if (path === `${attachPath}previews/` && method === "POST") {
+				const form = init?.body as FormData
+				return Response.json({ id: nextPreviewId++, position: Number(form.get("position")) }, { status: 201 })
+			}
+			if (path.startsWith(`${attachPath}previews/`) && method === "PATCH") return Response.json({})
+			return new Response("unexpected request", { status: 500 })
+		}
+		const request = createAmoRequester(credentials, { fetchFn, pause: async () => {}, now: () => 0 })
+		const privacyPolicy = "current privacy policy"
+		await attachListingAssets(request, {
+			extensionId: attachExtensionId,
+			listing: desiredListing,
+			privacyPolicy,
+			iconPath,
+			screenshots: [
+				{ path: english, language: "English" },
+				{ path: czech, language: "Czech" },
+			],
+		})
+		await run({ requests, privacyPolicy })
+	} finally {
+		await rm(root, { recursive: true, force: true })
+	}
+}
+
+test("listing attach writes nothing when privacy, icon and screenshots already match", async () => {
+	await runAttach(
+		{
+			privacy: "current privacy policy",
+			addon: {
+				guid: attachExtensionId,
+				channels: ["listed"],
+				...desiredListing,
+				icon_url: "https://addons.mozilla.org/static/img/addon_icons/icon.png",
+				previews: [
+					{ id: 11, position: 1, caption: { "en-US": englishCaption } },
+					{ id: 12, position: 2, caption: { "en-US": czechCaption } },
+				],
+			},
+		},
+		async ({ requests }) => {
+			expect(requests.every((item) => item.method === "GET")).toBe(true)
+		},
+	)
+})
+
+test("listing attach PATCHes only changed privacy, icon and screenshots", async () => {
+	await runAttach(
+		{
+			privacy: "outdated privacy policy",
+			addon: {
+				guid: attachExtensionId,
+				channels: ["listed"],
+				name: { "en-US": "Outdated name" },
+				summary: desiredListing.summary,
+				icon_url: "https://addons.mozilla.org/static/img/addon-icons/default.png",
+				previews: [{ id: 11, position: 1, caption: { "en-US": "outdated caption" } }],
+			},
+		},
+		async ({ requests, privacyPolicy }) => {
+			const writes = requests.filter((item) => item.method !== "GET")
+			expect(writes.map((item) => `${item.method} ${item.path}`)).toEqual([
+				`PATCH ${attachPath}`,
+				`PATCH ${attachPath}eula_policy/`,
+				`PATCH ${attachPath}`,
+				`PATCH ${attachPath}previews/11/`,
+				`POST ${attachPath}previews/`,
+				`PATCH ${attachPath}previews/22/`,
+			])
+			expect(JSON.parse(String(writes[0]?.body))).toEqual({ name: desiredListing.name })
+			expect(JSON.parse(String(writes[1]?.body))).toEqual({ privacy_policy: { "en-US": privacyPolicy } })
+			expect(writes[2]?.body).toBeInstanceOf(FormData)
+			expect((writes[2]?.body as FormData).get("icon")).toBeTruthy()
+			expect(JSON.parse(String(writes[3]?.body))).toEqual({
+				caption: { "en-US": englishCaption },
+				position: 1,
+			})
+			expect(writes[4]?.body).toBeInstanceOf(FormData)
+			expect((writes[4]?.body as FormData).get("image")).toBeTruthy()
+			expect(JSON.parse(String(writes[5]?.body))).toEqual({
+				caption: { "en-US": czechCaption },
+				position: 2,
+			})
+		},
+	)
+})
+
+test("exact Firefox upload sends the CI ZIP bytes unchanged", async () => {
+	const root = await mkdtemp(join(tmpdir(), "firefox-upload-test-"))
+	const originalFetch = globalThis.fetch
+	try {
+		await Bun.write(
+			join(root, "manifest.json"),
+			JSON.stringify({
+				manifest_version: 3,
+				version: "0.1.0",
+				browser_specific_settings: { gecko: { id: attachExtensionId } },
+			}),
+		)
+		await Bun.$`zip -q read-aloud-0.1.0-firefox.zip manifest.json`.cwd(root).quiet()
+		const zipPath = join(root, "read-aloud-0.1.0-firefox.zip")
+		const sourcesPath = join(root, "read-aloud-0.1.0-sources.zip")
+		await Bun.write(sourcesPath, "reviewer source bytes")
+		const expectedHash = new Bun.CryptoHasher("sha256").update(await Bun.file(zipPath).arrayBuffer()).digest("hex")
+		let uploadedHash = ""
+		let uploadedChannel: FormDataEntryValue | null = null
+		let putBody: Record<string, unknown> | undefined
+		let sourceBytes = ""
+		const mockFetch: AmoFetch = async (input, init) => {
+			const url = requestUrl(input)
+			const path = decodeURIComponent(url.pathname.replace("/api/v5/", ""))
+			const method = init?.method ?? "GET"
+			if (path === "addons/upload/" && method === "POST") {
+				const form = init?.body as FormData
+				uploadedChannel = form.get("channel")
+				const uploaded = form.get("upload")
+				if (!(uploaded instanceof Blob)) throw new Error("Expected the upload field to contain a file")
+				uploadedHash = new Bun.CryptoHasher("sha256").update(await uploaded.arrayBuffer()).digest("hex")
+				return Response.json({ uuid: "test-upload" }, { status: 201 })
+			}
+			if (path === "addons/upload/test-upload/") {
+				return Response.json({ uuid: "test-upload", processed: true, valid: true, validation: {} })
+			}
+			if (path === `addons/addon/${attachExtensionId}/` && method === "PUT") {
+				if (typeof init?.body !== "string") throw new Error("Expected a JSON string body for the version PUT")
+				putBody = JSON.parse(init.body) as Record<string, unknown>
+				return Response.json({
+					guid: attachExtensionId,
+					version: { id: 7, edit_url: "https://example.invalid/review" },
+				})
+			}
+			if (path === `addons/addon/${attachExtensionId}/versions/7/` && method === "PATCH") {
+				const form = init?.body as FormData
+				const source = form.get("source")
+				if (!(source instanceof Blob)) throw new Error("Expected the source field to contain a file")
+				sourceBytes = await source.text()
+				return Response.json({})
+			}
+			return new Response(`unexpected ${method} ${path}`, { status: 500 })
+		}
+		globalThis.fetch = mockFetch as typeof fetch
+		const id = await uploadExactFirefoxPackage({
+			extensionId: attachExtensionId,
+			issuer: credentials.issuer,
+			secret: credentials.secret,
+			zipPath,
+			sourcesPath,
+			metadata: { name: { "en-US": "Syllune" }, version: { compatibility: ["firefox"] } },
+		})
+		expect(id).toBe(attachExtensionId)
+		expect(uploadedChannel === "listed").toBe(true)
+		expect(uploadedHash).toBe(expectedHash)
+		expect(putBody).toMatchObject({ version: { upload: "test-upload" } })
+		expect(sourceBytes).toBe("reviewer source bytes")
+	} finally {
+		globalThis.fetch = originalFetch
+		await rm(root, { recursive: true, force: true })
+	}
 })

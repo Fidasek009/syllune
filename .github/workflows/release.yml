@@ -73,6 +73,18 @@ jobs:
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           LC_ALL=C sha256sum "read-aloud-$version-chrome.zip" "read-aloud-$version-firefox.zip" "read-aloud-$version-sources.zip" "read-aloud-$version-store-assets.zip" > SHA256SUMS
           cat SHA256SUMS
+      - name: Refuse to overwrite a published GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          draft="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .draft 2>/dev/null || true)"
+          if test "$draft" = false; then
+            echo "Release $RELEASE_TAG is already published; refusing to overwrite it"
+            exit 1
+          fi
+          echo "No published release for $RELEASE_TAG (draft: ${draft:-absent}); proceeding"
       - name: Publish tested packages and checksums
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
