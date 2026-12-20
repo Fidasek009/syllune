@@ -773,7 +773,10 @@ test.describe("chrome product probe", () => {
 		assert(resumed?.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
 		if ((await frame.evaluate(playLabel)) === "Play") await frame.locator("#play").click()
 		console.log("Paused reader retained its speech session after service-worker termination.")
-		assert(await frame.evaluate(messageIsQuiet), "Recovered player retained its error")
+		await waitFor(
+			() => frame.evaluate(messageIsQuiet),
+			(quiet) => quiet,
+		)
 		console.log("A new selection recovered from a forced playback failure.")
 	})
 
