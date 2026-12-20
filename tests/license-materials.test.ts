@@ -48,32 +48,13 @@ test("missing notices, corrupt sources and changed runtime versions fail with ac
 	})
 })
 
-test("standalone live publishers reject missing license materials before invoking publishing tools", async () => {
+// CI and release workflows run this test file as the license gate before any store submission.
+test("missing LICENSE fails the materials check", async () => {
 	await withMaterials(async (directory) => {
 		await Bun.file(join(directory, "LICENSE")).delete()
-		for (const [name, args] of [
-			["publish-extension", ["chrome", "--publish"]],
-			["publish-extension", ["firefox", "--publish"]],
-			["github-release", []],
-		] as const) {
-			const script = Bun.fileURLToPath(new URL(`../tools/publish/${name}.ts`, import.meta.url))
-			const child = Bun.spawn([process.execPath, script, ...args], {
-				cwd: directory,
-				env: {
-					...process.env,
-					GITHUB_REF_TYPE: "tag",
-					GITHUB_REF_NAME: "v0.1.0",
-					RELEASE_TAG: "v0.1.0",
-					RELEASE_VERSION: undefined,
-				},
-				stdout: "pipe",
-				stderr: "pipe",
-			})
-			const stderr = await new Response(child.stderr).text()
-			expect(await child.exited).not.toBe(0)
-			expect(stderr).toContain("License/source materials check failed")
-			expect(stderr).toContain("LICENSE")
-		}
+		const errors = await inspectLicenseMaterials(directory)
+		expect(errors).toContain("Missing license/source material: LICENSE")
+		await expect(assertLicenseMaterials(directory)).rejects.toThrow("License/source materials check failed")
 	})
 })
 

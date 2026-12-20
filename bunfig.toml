@@ -205,7 +205,7 @@ no-restricted-imports = [
 # Callers specify T for the element<T> helpers. Replacing T with Element would lose the call-site types.
 [[lint.overrides]]
 files = [
-	"tests/support/checks/check-pdf-selection.ts",
+	"tests/support/checks/pdf-selection.ts",
 	"src/entrypoints/pdf/main.ts",
 	"src/entrypoints/player/main.ts",
 	"src/entrypoints/voices/main.ts",
@@ -228,29 +228,27 @@ rules = { no-script-url = "off" }
 files = [
 	"tools/license-materials.ts",
 	"tools/dependency-age-scanner.ts",
-	"tools/publish/firefox-publishing.ts",
 	"tools/previews/generate-voice-previews.ts",
-	"tools/publish/github-release.ts",
 	"tools/previews/package-voice-previews.ts",
 	"tools/catalog/update-voices.ts",
 ]
 rules = { "typescript/no-unsafe-type-assertion" = "off" }
 
-# E2E tests and tests/support helpers cross untyped browser transports. Helpers must stay nested so e2e suites can serialize them. Page-side sleeps do not call Bun.sleep.
+# E2E tests and tests/support helpers cross untyped browser transports. Chrome legs pass typed functions through Playwright page.evaluate; Firefox WebDriver legs serialize them through tests/support/page-script.ts. Page-side sleeps do not call Bun.sleep.
 # Add new browser-driving e2e suites and tests/support helpers to this list. Do not add other tooling files.
 [[lint.overrides]]
 files = [
 	"tools/store-assets/capture-store-reading.ts",
-	"tests/support/checks/check-clean-code-pdf.ts",
-	"tests/support/checks/check-continuous-entry.ts",
-	"tests/support/checks/check-continuous-pdf.ts",
-	"tests/support/checks/check-continuous-web.ts",
-	"tests/support/checks/check-pdf-indexing.ts",
-	"tests/support/checks/check-pdf-selection.ts",
-	"tests/support/checks/check-pdf-speech.ts",
-	"tests/support/checks/check-pdf-zoom.ts",
-	"tests/support/checks/check-player-controls.ts",
-	"tests/support/checks/check-voice-deletion.ts",
+	"tests/support/checks/clean-code-pdf.ts",
+	"tests/support/checks/continuous-entry.ts",
+	"tests/support/checks/continuous-pdf.ts",
+	"tests/support/checks/continuous-web.ts",
+	"tests/support/checks/pdf-indexing.ts",
+	"tests/support/checks/pdf-selection.ts",
+	"tests/support/checks/pdf-speech.ts",
+	"tests/support/checks/pdf-zoom.ts",
+	"tests/support/checks/player-controls.ts",
+	"tests/support/checks/voice-deletion.ts",
 	"tests/support/native-entry-fixture.ts",
 	"tests/support/observe-context-menu.ts",
 	"tests/support/pdf-page.ts",
