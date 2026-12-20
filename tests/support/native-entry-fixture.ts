@@ -2,7 +2,7 @@ import { getVoice } from "@/speech/catalog.ts"
 import { $ } from "bun"
 
 import { assert, copyProbeExtension, projectRoot } from "./browser.ts"
-import { observePlayerAudio } from "./checks/check-player-controls.ts"
+import { observePlayerAudio } from "./checks/player-controls.ts"
 
 export async function nativeEntryFixture(browser: "chrome" | "firefox") {
 	const voice = getVoice(

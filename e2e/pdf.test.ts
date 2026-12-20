@@ -1,3 +1,4 @@
+import type { BrowserContext, Page } from "playwright"
 // PDF probe suite. Run explicitly with `bun test e2e`; `bun test tests` does not discover this directory.
 //
 // Suite options, read from Bun.env:
@@ -17,28 +18,21 @@
 import type { browser } from "wxt/browser"
 
 import { getVoice } from "@/speech/catalog.ts"
-import {
-	chromeExtensionId,
-	closeChromeProbe,
-	copyProbeExtension,
-	createChromeProbe,
-	projectRoot,
-	waitFor,
-} from "@@/tests/support/browser.ts"
-import { checkCleanCodePdf, type CleanCodePdfResult } from "@@/tests/support/checks/check-clean-code-pdf.ts"
-import { checkPdfIndexing, observePdfIndexing } from "@@/tests/support/checks/check-pdf-indexing.ts"
-import { checkPdfSelection } from "@@/tests/support/checks/check-pdf-selection.ts"
-import { pdfSpeechCheck } from "@@/tests/support/checks/check-pdf-speech.ts"
-import { checkPdfZoom, type PdfZoomResult } from "@@/tests/support/checks/check-pdf-zoom.ts"
-import { observePlayerAudio } from "@@/tests/support/checks/check-player-controls.ts"
+import { copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { checkCleanCodePdf, type CleanCodePdfResult } from "@@/tests/support/checks/clean-code-pdf.ts"
+import { checkPdfIndexing, observePdfIndexing } from "@@/tests/support/checks/pdf-indexing.ts"
+import { checkPdfSelection } from "@@/tests/support/checks/pdf-selection.ts"
+import { pdfSpeechCheck } from "@@/tests/support/checks/pdf-speech.ts"
+import { checkPdfZoom, type PdfZoomResult } from "@@/tests/support/checks/pdf-zoom.ts"
+import { observePlayerAudio } from "@@/tests/support/checks/player-controls.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import { observeContextMenu } from "@@/tests/support/observe-context-menu.ts"
-import { pageScript } from "@@/tests/support/page-script.ts"
 import {
 	inspectDistantPdf,
 	inspectPdf,
 	pdfReaderReady,
 	type PdfReaderState,
-	readPdfReaderState,
+	pdfReaderState,
 } from "@@/tests/support/pdf-page.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
@@ -54,7 +48,8 @@ const extension = `${root}/.cache/pdf-probe`
 type BenchmarkResult = CleanCodePdfResult | Awaited<ReturnType<typeof inspectPdf>>
 type DistantResult = Awaited<ReturnType<typeof inspectDistantPdf>>
 
-let view: Awaited<ReturnType<typeof createChromeProbe>> | undefined
+let context: BrowserContext
+let page: Page
 let server: ReturnType<typeof Bun.serve> | undefined
 let serverUrl = ""
 let source = ""
@@ -74,12 +69,15 @@ let selection: unknown
 let speech: unknown
 const indexingChecks: Array<unknown> = []
 
-function probeView() {
-	if (!view) throw new Error("The PDF probe browser is not open")
-	return view
+function probePage() {
+	if (!page) throw new Error("The PDF probe browser is not open")
+	return page
 }
 
 const waitForPdf = <T>(read: () => Promise<T>, accept: (value: T) => boolean) => waitFor(read, accept, 90)
+
+// The old probe waited 90 seconds; Playwright waits keep that deadline explicitly.
+const pdfWait = { timeout: 90_000 }
 
 function readPdfIndexingState() {
 	const gate = (window as Window & { __pdfIndexingGate?: { held?: number } }).__pdfIndexingGate
@@ -121,31 +119,58 @@ async function mapPdfSource(sourceId: number) {
 	await api.storage.session.set({ pdfReaders: { [tab.id]: sourceId } })
 }
 
+function getPdfPermissions() {
+	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+	return api.permissions.getAll()
+}
+
+function pdfLocalRecovery(): "direct" | "choose" | "instead" | "" {
+	if (document.querySelector(".pdf-page")) return "direct"
+	const button = Array.from(document.querySelectorAll("#status button")).find(
+		(candidate) => candidate.textContent === "Choose PDF" || candidate.textContent === "Choose PDF instead",
+	)
+	if (!button) return ""
+	return button.textContent === "Choose PDF instead" ? "instead" : "choose"
+}
+
+function clickPdfLocalRecoveryButton() {
+	Array.from(document.querySelectorAll<HTMLButtonElement>("#status button"))
+		.find((button) => button.textContent === "Choose PDF" || button.textContent === "Choose PDF instead")
+		?.click()
+}
+
+async function browserVersion(target: Page) {
+	const cdp = await context.newCDPSession(target)
+	try {
+		return await cdp.send("Browser.getVersion")
+	} finally {
+		await cdp.detach()
+	}
+}
+
 async function runIndexingScenario(scenario: "missing" | "selection") {
-	const currentView = probeView()
-	if (sourceTab !== undefined) await currentView.evaluate(pageScript(mapPdfSource, sourceTab))
-	await currentView.navigate(`${readerUrl}&probeIndexing=${scenario}`)
-	await currentView.cdp("Page.bringToFront")
-	await currentView.evaluate("scrollTo(0,0)")
+	const currentPage = probePage()
+	if (sourceTab !== undefined) await currentPage.evaluate(mapPdfSource, sourceTab)
+	await currentPage.goto(`${readerUrl}&probeIndexing=${scenario}`)
+	await currentPage.bringToFront()
+	await currentPage.evaluate(() => window.scrollTo(0, 0))
 	await waitForPdf(
-		() => currentView.evaluate<ReturnType<typeof readPdfIndexingState>>(pageScript(readPdfIndexingState)),
+		() => currentPage.evaluate(readPdfIndexingState),
 		(value) => value.held > 0 && value.spans > 0,
 	)
-	const check = await currentView.evaluate(checkPdfIndexing(scenario))
+	const check = await currentPage.evaluate(checkPdfIndexing(scenario))
 	console.log("PDF indexing scenario passed:", scenario)
 	return check
 }
 
 async function returnToReader() {
-	const currentView = probeView()
-	if (sourceTab !== undefined) await currentView.evaluate(pageScript(mapPdfSource, sourceTab))
-	await currentView.navigate(readerUrl)
-	await waitForPdf(
-		() =>
-			currentView.evaluate<boolean>(
-				"document.querySelector('#status')?.textContent === '' && !!document.querySelector('iframe')",
-			),
-		Boolean,
+	const currentPage = probePage()
+	if (sourceTab !== undefined) await currentPage.evaluate(mapPdfSource, sourceTab)
+	await currentPage.goto(readerUrl)
+	await currentPage.waitForFunction(
+		() => document.querySelector("#status")?.textContent === "" && !!document.querySelector("iframe"),
+		undefined,
+		pdfWait,
 	)
 	returnedToReader = true
 }
@@ -166,7 +191,7 @@ describe("PDF probe", () => {
 		if (speechCheck) {
 			await observePlayerAudio(extension)
 			const built = await Bun.build({
-				entrypoints: [`${root}/tests/support/checks/check-pdf-speech.ts`],
+				entrypoints: [`${root}/tests/support/checks/pdf-speech.ts`],
 				outdir: extension,
 				naming: "check-pdf-speech.js",
 				target: "browser",
@@ -225,31 +250,32 @@ describe("PDF probe", () => {
 			]
 			await Bun.write(`${extension}/manifest.json`, JSON.stringify(manifest))
 		}
-		view = await createChromeProbe(extension)
-		const currentView = view
-		await currentView.navigate("about:blank")
-		extensionId = chromeExtensionId(extension)
+		context = await launchExtensionContext(extension, ["--password-store=basic"])
+		extensionId = await extensionServiceWorkerId(context)
+		page = await context.newPage()
+		page.setDefaultTimeout(90_000)
+		page.setDefaultNavigationTimeout(90_000)
+		const currentPage = page
+		await currentPage.goto("about:blank")
 		readerUrl = `chrome-extension://${extensionId}/pdf.html?src=${encodeURIComponent(source)}`
 		if (!accessOnly) {
 			// Routing needs the source-tab id preserved in the URL.
-			await currentView.navigate(`chrome-extension://${extensionId}/voices.html`)
-			const createdSource = await currentView.evaluate<number>(pageScript(createPdfSource, source))
+			await currentPage.goto(`chrome-extension://${extensionId}/voices.html`)
+			const createdSource = await currentPage.evaluate(createPdfSource, source)
 			sourceTab = createdSource
-			await waitForPdf(() => currentView.evaluate<boolean>(pageScript(pdfSourceReady, createdSource)), Boolean)
-			await currentView.evaluate(pageScript(mapPdfSource, sourceTab))
+			await waitForPdf(() => currentPage.evaluate(pdfSourceReady, createdSource), Boolean)
+			await currentPage.evaluate(mapPdfSource, sourceTab)
 			readerUrl += `&source=${sourceTab}`
 		}
 		started = performance.now()
-		await currentView.navigate(readerUrl)
-		if (!accessOnly)
-			console.log("PDF test grant:", JSON.stringify(await currentView.evaluate("chrome.permissions.getAll()")))
+		await currentPage.goto(readerUrl)
+		if (!accessOnly) console.log("PDF test grant:", JSON.stringify(await currentPage.evaluate(getPdfPermissions)))
 		navigationMs = performance.now() - started
-		if (!accessOnly) await currentView.cdp("Page.bringToFront")
+		if (!accessOnly) await currentPage.bringToFront()
 	}, suiteTimeout)
 
 	afterAll(async () => {
-		if (view) await closeChromeProbe(view)
-		view = undefined
+		if (context) await context.close()
 		if (server) await server.stop(true)
 		server = undefined
 	}, suiteTimeout)
@@ -258,14 +284,13 @@ describe("PDF probe", () => {
 		it(
 			"PDF without site access offers an explicit permission request",
 			async () => {
-				const currentView = probeView()
-				await waitForPdf(
-					() => currentView.evaluate<string>("document.querySelector('#status').textContent"),
-					(value) => value.startsWith("Allow access"),
+				const currentPage = probePage()
+				await currentPage.waitForFunction(
+					() => document.querySelector("#status")?.textContent?.startsWith("Allow access") ?? false,
+					undefined,
+					pdfWait,
 				)
-				const control = await currentView.evaluate<string>(
-					"document.querySelector('#status button')?.textContent ?? ''",
-				)
+				const control = await currentPage.evaluate(() => document.querySelector("#status button")?.textContent ?? "")
 				expect(control).toBe("Allow access and open PDF")
 				console.log("PDF without site access offers an explicit permission request.")
 			},
@@ -275,15 +300,12 @@ describe("PDF probe", () => {
 		it(
 			"PDF smoke: first page paints and zoom works",
 			async () => {
-				const currentView = probeView()
-				await waitForPdf(
-					() => currentView.evaluate<boolean>("!!document.querySelector('.pdf-page[data-painted]')"),
-					Boolean,
-				)
-				const pages = await currentView.evaluate<number>("document.querySelectorAll('.pdf-page').length")
+				const currentPage = probePage()
+				await currentPage.waitForFunction(() => !!document.querySelector(".pdf-page[data-painted]"), undefined, pdfWait)
+				const pages = await currentPage.evaluate(() => document.querySelectorAll(".pdf-page").length)
 				if (pages < 1) throw new Error("The PDF has no pages")
 				const firstPageMs = performance.now() - started
-				const zoom = await currentView.evaluate<PdfZoomResult>(checkPdfZoom)
+				const zoom = await currentPage.evaluate<PdfZoomResult>(checkPdfZoom)
 				if (
 					!(zoom.button > zoom.before && zoom.level === "125%") ||
 					!(zoom.wheel > zoom.button) ||
@@ -299,7 +321,7 @@ describe("PDF probe", () => {
 		it(
 			"PDF player opens for the benchmark article",
 			async () => {
-				const ready = await waitForPdf(() => probeView().evaluate<PdfReaderState>(readPdfReaderState), pdfReaderReady)
+				const ready = await waitForPdf(() => probePage().evaluate<PdfReaderState>(pdfReaderState), pdfReaderReady)
 				if (!ready.player || ready.status) throw new Error(ready.status || "The PDF player did not open")
 				articleReadyMs = performance.now() - started
 				console.log("PDF article ready:", JSON.stringify({ articleReadyMs }))
@@ -312,11 +334,12 @@ describe("PDF probe", () => {
 		it(
 			"benchmark PDF text, page count, and highlight mapping",
 			async () => {
-				const currentView = probeView()
+				const currentPage = probePage()
 				result = bookBenchmark
-					? await currentView.evaluate<CleanCodePdfResult>(checkCleanCodePdf)
-					: await currentView.evaluate<Awaited<ReturnType<typeof inspectPdf>>>(
-							pageScript(inspectPdf, "Virtual Research Environment"),
+					? await currentPage.evaluate<CleanCodePdfResult>(checkCleanCodePdf)
+					: await currentPage.evaluate<Awaited<ReturnType<typeof inspectPdf>>, string>(
+							inspectPdf,
+							"Virtual Research Environment",
 						)
 				if (
 					!bookBenchmark &&
@@ -333,13 +356,19 @@ describe("PDF probe", () => {
 		it(
 			"PDF paints a page and captures the reading screenshot",
 			async () => {
-				const currentView = probeView()
-				await waitForPdf(
-					() => currentView.evaluate<number>("document.querySelectorAll('.pdf-page[data-painted]').length"),
-					(value) => value > 0,
+				const currentPage = probePage()
+				await currentPage.waitForFunction(
+					() => document.querySelectorAll(".pdf-page[data-painted]").length > 0,
+					undefined,
+					pdfWait,
 				)
-				const screenshot = await currentView.cdp<{ data: string }>("Page.captureScreenshot", { format: "png" })
-				await Bun.write(`${root}/.cache/product-probe/pdf-reading.png`, Uint8Array.fromBase64(screenshot.data))
+				const cdp = await context.newCDPSession(currentPage)
+				try {
+					const screenshot = await cdp.send("Page.captureScreenshot", { format: "png" })
+					await Bun.write(`${root}/.cache/product-probe/pdf-reading.png`, Uint8Array.fromBase64(screenshot.data))
+				} finally {
+					await cdp.detach()
+				}
 			},
 			suiteTimeout,
 		)
@@ -348,8 +377,9 @@ describe("PDF probe", () => {
 			it(
 				"distant-page PDF text maps lazily",
 				async () => {
-					distant = await probeView().evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>>(
-						pageScript(inspectDistantPdf, "Bibliography"),
+					distant = await probePage().evaluate<Awaited<ReturnType<typeof inspectDistantPdf>>, string>(
+						inspectDistantPdf,
+						"Bibliography",
 					)
 					if (distant && (distant.highlighted !== "Bibliography" || distant.scroll < 1000 || distant.textPages >= 60))
 						throw new Error(`Lazy PDF mapping failed: ${JSON.stringify(distant)}`)
@@ -361,7 +391,7 @@ describe("PDF probe", () => {
 				"PDF selection regressions",
 				async () => {
 					console.log("PDF selection regressions starting.")
-					selection = await probeView().evaluate(checkPdfSelection)
+					selection = await probePage().evaluate(checkPdfSelection)
 					console.log("PDF selection regressions complete.")
 				},
 				suiteTimeout,
@@ -388,11 +418,11 @@ describe("PDF probe", () => {
 			it(
 				"cross-page PDF speech synthesizes and provisions the voice",
 				async () => {
-					const currentView = probeView()
+					const currentPage = probePage()
 					await returnToReader()
-					speech = await currentView.evaluate(pdfSpeechCheck(serverUrl))
+					speech = await currentPage.evaluate(pdfSpeechCheck(serverUrl))
 					console.log("Cross-page neural speech:", JSON.stringify(speech))
-					await currentView.evaluate(pageScript(provisionPdfVoice, serverUrl))
+					await currentPage.evaluate(provisionPdfVoice, serverUrl)
 					articleChecksElapsedMs = performance.now() - started
 				},
 				suiteTimeout,
@@ -402,7 +432,7 @@ describe("PDF probe", () => {
 		it(
 			"PDF evidence record is written",
 			async () => {
-				const currentView = probeView()
+				const currentPage = probePage()
 				if (!returnedToReader) {
 					await returnToReader()
 					articleChecksElapsedMs = performance.now() - started
@@ -420,7 +450,7 @@ describe("PDF probe", () => {
 						"Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered."
 				const record = {
 					recordedAt: new Date().toISOString(),
-					browser: await currentView.cdp("Browser.getVersion"),
+					browser: await browserVersion(currentPage),
 					pdfSha256,
 					...result,
 					permissionRecovery,
@@ -451,46 +481,41 @@ describe("PDF probe", () => {
 			it(
 				"local PDF opens directly or through the file picker",
 				async () => {
-					const currentView = probeView()
+					const currentPage = probePage()
 					if (!result) throw new Error("The PDF benchmark result is unavailable")
 					const benchmarkResult = result
-					await currentView.navigate(
+					await currentPage.goto(
 						`chrome-extension://${extensionId}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(pdfPath).href)}`,
 					)
 					if (Bun.env.PDF_DIRECT_LOCAL !== "1") {
 						const recovery = await waitForPdf(
-							() =>
-								currentView.evaluate<string>(
-									"document.querySelector('.pdf-page') ? 'direct' : Array.from(document.querySelectorAll('#status button')).some(button=>button.textContent==='Choose PDF'||button.textContent==='Choose PDF instead') ? 'picker' : ''",
-								),
+							() => currentPage.evaluate(pdfLocalRecovery),
 							(value) => value !== "",
 						)
 						// An already-granted unpacked extension may open directly.
-						if (recovery === "picker") {
-							await currentView.evaluate(
-								"Array.from(document.querySelectorAll('#status button')).find(button=>button.textContent==='Choose PDF'||button.textContent==='Choose PDF instead')?.click()",
+						if (recovery === "choose") {
+							// "Choose PDF" clicks the hidden input, so Playwright intercepts its file chooser.
+							const chooser = currentPage.waitForEvent("filechooser")
+							await currentPage.evaluate(clickPdfLocalRecoveryButton)
+							await (await chooser).setFiles(pdfPath)
+						} else if (recovery === "instead") {
+							// "Choose PDF instead" only creates the input; no chooser opens until it is clicked.
+							await currentPage.evaluate(clickPdfLocalRecoveryButton)
+							await currentPage.waitForFunction(
+								() => !!document.querySelector("#status input[type=file]"),
+								undefined,
+								pdfWait,
 							)
-							await waitForPdf(
-								() => currentView.evaluate<boolean>("!!document.querySelector('#status input[type=file]')"),
-								Boolean,
-							)
-							const document = await currentView.cdp<{ root: { nodeId: number } }>("DOM.getDocument")
-							const input = await currentView.cdp<{ nodeId: number }>("DOM.querySelector", {
-								nodeId: document.root.nodeId,
-								selector: "input[type=file]",
-							})
-							await currentView.cdp("DOM.setFileInputFiles", {
-								nodeId: input.nodeId,
-								files: [pdfPath],
-							})
+							await currentPage.setInputFiles("#status input[type=file]", pdfPath)
 						}
 					}
-					await waitForPdf(
-						() =>
-							currentView.evaluate<boolean>(
-								`document.querySelector('#status').textContent==='' && document.querySelectorAll('.pdf-page').length===${benchmarkResult.pages} && !!document.querySelector('iframe')`,
-							),
-						Boolean,
+					await currentPage.waitForFunction(
+						({ pages }: { pages: number }) =>
+							document.querySelector("#status")?.textContent === "" &&
+							document.querySelectorAll(".pdf-page").length === pages &&
+							!!document.querySelector("iframe"),
+						{ pages: benchmarkResult.pages },
+						pdfWait,
 					)
 					console.log(
 						Bun.env.PDF_DIRECT_LOCAL === "1"

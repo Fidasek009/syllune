@@ -79,6 +79,10 @@ function installBackgroundProbe() {
 				trace = []
 				try {
 					await listener(info, message.tab)
+					// The production listener voids start(), which holds the "read-aloud-reading" lock
+					// (readingLocks.session in src/reading/state.ts) for the whole routing. Queueing
+					// behind it means the new scope (or the "!" badge) is settled before we reply.
+					await globalThis.navigator.locks?.request("read-aloud-reading", () => {})
 					const badge = await api.action.getBadgeText({ tabId })
 					return {
 						ok: badge !== "!",

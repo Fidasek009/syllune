@@ -1,16 +1,11 @@
+import type { BrowserContext, Page } from "playwright"
 import type { browser as extensionBrowser } from "wxt/browser"
 
-import {
-	chromeExtensionId,
-	closeChromeProbe,
-	copyProbeExtension,
-	createChromeProbe,
-	projectRoot,
-	waitFor,
-} from "@@/tests/support/browser.ts"
-import { checkContinuousEntry, installContinuousEntryProbe } from "@@/tests/support/checks/check-continuous-entry.ts"
-import { checkContinuousPdf } from "@@/tests/support/checks/check-continuous-pdf.ts"
-import { observePdfIndexing } from "@@/tests/support/checks/check-pdf-indexing.ts"
+import { copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { checkContinuousEntry, installContinuousEntryProbe } from "@@/tests/support/checks/continuous-entry.ts"
+import { checkContinuousPdf } from "@@/tests/support/checks/continuous-pdf.ts"
+import { observePdfIndexing } from "@@/tests/support/checks/pdf-indexing.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import { observeContextMenu } from "@@/tests/support/observe-context-menu.ts"
 import { pageScript } from "@@/tests/support/page-script.ts"
 import { $ } from "bun"
@@ -102,6 +97,8 @@ describe("continuous reading", () => {
 		throw new Error("Browser probe was not started")
 	}
 	let closeBrowser: () => Promise<void> = async () => {}
+	let context: BrowserContext
+	let page: Page
 	let web: WebResult | undefined
 	let entry: EntryResult | undefined
 	let continuousPdf: PdfResult | undefined
@@ -117,7 +114,7 @@ describe("continuous reading", () => {
 			(await playerHtml.text()).replace("<head>", '<head><script src="probe-continuous-entry.js"></script>'),
 		)
 		const built = await Bun.build({
-			entrypoints: [`${projectRoot}/tests/support/checks/check-continuous-web.ts`],
+			entrypoints: [`${projectRoot}/tests/support/checks/continuous-web.ts`],
 			outdir: directory,
 			target: "browser",
 		})
@@ -129,7 +126,7 @@ describe("continuous reading", () => {
 			fetch(request) {
 				const path = new URL(request.url).pathname
 				if (path === "/fixture.pdf") return new Response(pdf, { headers: { "Content-Type": "application/pdf" } })
-				if (path === "/checks.js") return new Response(Bun.file(`${directory}/check-continuous-web.js`))
+				if (path === "/checks.js") return new Response(Bun.file(`${directory}/continuous-web.js`))
 				if (path === "/entry")
 					return new Response(
 						`<!doctype html><main><p>${"Entry word. " + "Following sentence. ".repeat(600) + "End."}</p></main>`,
@@ -148,15 +145,21 @@ describe("continuous reading", () => {
 		await Bun.write(`${directory}/manifest.json`, JSON.stringify(manifest))
 
 		if (!firefox) {
-			const view = await createChromeProbe(directory, ["--no-sandbox"])
-			closeBrowser = () => closeChromeProbe(view)
+			context = await launchExtensionContext(directory)
+			closeBrowser = async () => {
+				await context.close()
+			}
 			try {
-				await view.navigate("about:blank")
-				const version = await view.cdp<{ product: string }>("Browser.getVersion")
-				navigate = (url) => view.navigate(url)
-				evaluate = (expression) => view.evaluate(expression)
-				extensionRoot = `chrome-extension://${chromeExtensionId(directory)}`
-				browserVersion = version.product
+				extensionRoot = `chrome-extension://${await extensionServiceWorkerId(context)}`
+				page = await context.newPage()
+				page.setDefaultTimeout(30_000)
+				page.setDefaultNavigationTimeout(30_000)
+				const cdp = await context.newCDPSession(page)
+				try {
+					browserVersion = (await cdp.send("Browser.getVersion")).product
+				} finally {
+					await cdp.detach()
+				}
 			} catch (error) {
 				await closeBrowser()
 				throw error
@@ -249,8 +252,13 @@ describe("continuous reading", () => {
 	it(
 		"captures continuous web selection incrementally",
 		async () => {
-			await navigate(fixtureServerUrl)
-			web = await waitFor(() => evaluate<WebResult>(pageScript(webResult)), Boolean)
+			if (firefox) {
+				await navigate(fixtureServerUrl)
+				web = await waitFor(() => evaluate<WebResult>(pageScript(webResult)), Boolean)
+			} else {
+				await page.goto(fixtureServerUrl)
+				web = await waitFor(() => page.evaluate<WebResult>(webResult), Boolean)
+			}
 			expect(web.selectedChromePreserved).toBe(true)
 			expect(web.exactSelection).toBe(true)
 			expect(web.characters).toBeGreaterThan(0)
@@ -263,8 +271,13 @@ describe("continuous reading", () => {
 	it(
 		"enters continuous reading from the initial menu scope and Play selection",
 		async () => {
-			await navigate(`${extensionRoot}/voices.html`)
-			entry = await evaluate<EntryResult>(pageScript(checkContinuousEntry, new URL("entry", fixtureServerUrl).href))
+			if (firefox) {
+				await navigate(`${extensionRoot}/voices.html`)
+				entry = await evaluate<EntryResult>(pageScript(checkContinuousEntry, new URL("entry", fixtureServerUrl).href))
+			} else {
+				await page.goto(`${extensionRoot}/voices.html`)
+				entry = await page.evaluate(checkContinuousEntry, new URL("entry", fixtureServerUrl).href)
+			}
 			expect(entry).toEqual({ initialMenuScope: true, playSelectionScope: true, scopeTextPreserved: true })
 		},
 		timeoutMs,
@@ -273,17 +286,28 @@ describe("continuous reading", () => {
 	it(
 		"reads continuous PDF text while later-page indexing is held",
 		async () => {
-			await evaluate(pageScript(preparePdfMapping))
-			await navigate(
-				`${extensionRoot}/pdf.html?src=${encodeURIComponent(new URL("fixture.pdf", fixtureServerUrl).href)}&source=0&probeIndexing=1`,
-			)
-			const ready = await waitFor(
-				() => evaluate<ReturnType<typeof pdfReady>>(pageScript(pdfReady)),
-				(state) => state.ready,
-			)
-			expect(ready.ready).toBe(true)
-			expect(ready.pages).toBeGreaterThan(0)
-			continuousPdf = await evaluate<PdfResult>(pageScript(checkContinuousPdf))
+			const pdfUrl = `${extensionRoot}/pdf.html?src=${encodeURIComponent(new URL("fixture.pdf", fixtureServerUrl).href)}&source=0&probeIndexing=1`
+			if (firefox) {
+				await evaluate(pageScript(preparePdfMapping))
+				await navigate(pdfUrl)
+				const ready = await waitFor(
+					() => evaluate<ReturnType<typeof pdfReady>>(pageScript(pdfReady)),
+					(state) => state.ready,
+				)
+				expect(ready.ready).toBe(true)
+				expect(ready.pages).toBeGreaterThan(0)
+				continuousPdf = await evaluate<PdfResult>(pageScript(checkContinuousPdf))
+			} else {
+				await page.evaluate(preparePdfMapping)
+				await page.goto(pdfUrl)
+				const ready = await waitFor(
+					() => page.evaluate(pdfReady),
+					(state) => state.ready,
+				)
+				expect(ready.ready).toBe(true)
+				expect(ready.pages).toBeGreaterThan(0)
+				continuousPdf = await page.evaluate(checkContinuousPdf)
+			}
 			expect(continuousPdf).toMatchObject({ staleExtractionRejected: true, pagesRead: 3 })
 			expect(continuousPdf.heldPages).toBeGreaterThan(0)
 			expect(continuousPdf.initialCaptureMs).toBeGreaterThanOrEqual(0)

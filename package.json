@@ -36,6 +36,7 @@
 		"@types/bun": "1.5.0",
 		"@webgpu/types": "0.1.74",
 		"eslint-plugin-no-only-tests": "3.4.0",
+		"playwright": "1.66.1",
 		"protobufjs": "8.8.1",
 		"typescript": "7.0.2",
 		"web-ext": "10.10.0",

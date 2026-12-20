@@ -3,7 +3,7 @@ import type { browser } from "wxt/browser"
 import { playbackCopy } from "@/playback/copy.ts"
 
 import { assert, waitFor } from "./browser.ts"
-import { failNextPlayback } from "./checks/check-player-controls.ts"
+import { failNextPlayback } from "./checks/player-controls.ts"
 import { pageScript } from "./page-script.ts"
 
 export type RecoveryDriver = {
@@ -91,7 +91,12 @@ export async function recoverSelectionAfterFailure(
 	return scope
 }
 
-export async function verifySelectionReplay(driver: RecoveryDriver, scope: SelectionScope) {
+// Confirmed Overlay Play rule (AGENTS.md): after a selection finishes, Play
+// continues into the following text and never repeats the selection; the
+// selection replays only when no readable text follows. Both fixtures have
+// following text, so Play must replace the finished selection scope with the
+// continuation instead of replaying the selection.
+export async function verifySelectionContinuation(driver: RecoveryDriver, scope: SelectionScope) {
 	const ended = await waitFor(
 		() => readState(driver),
 		(state) => state.status === "Finished",
@@ -102,7 +107,16 @@ export async function verifySelectionReplay(driver: RecoveryDriver, scope: Selec
 		() => readState(driver),
 		(state) => state.playLabel === "Pause",
 	)
-	await assertScope(driver, scope)
+	const continuation = await waitFor(
+		() => readScope(driver),
+		(text) => text.trim() !== "" && text !== scope.text,
+	)
+	assert(
+		!continuation.includes(scope.text),
+		"Play replayed the finished selection instead of continuing into the following text",
+	)
+	assert((await readState(driver)).session === scope.session, "Selection continuation replaced the existing reader")
+	return continuation
 }
 
 export async function recoverSelectionFromMenu(driver: RecoveryDriver, selector: string) {

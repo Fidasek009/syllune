@@ -1,9 +1,6 @@
-import { $ } from "bun"
+import { cp, mkdir, rm } from "node:fs/promises"
 
 export const projectRoot = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
-
-// Fixture profiles have no credentials; skip the desktop password store.
-const chromeTestProfileArguments = ["--password-store=basic"] as const
 
 export function assert(condition: unknown, message: string): asserts condition {
 	if (
@@ -39,17 +36,11 @@ export async function chromeExecutable(): Promise<string | undefined> {
 	return candidates.toSorted().at(-1)
 }
 
-export function chromeExtensionId(path: string): string {
-	const hex = new Bun.CryptoHasher("sha256").update(path).digest("hex").slice(0, 32)
-	let id = ""
-	for (const digit of hex) id += String.fromCharCode(97 + Number.parseInt(digit, 16))
-	return id
-}
-
 export async function copyProbeExtension(browser: "chrome" | "firefox", destination: string) {
-	await $`rm -rf ${destination}`.quiet()
-	await $`mkdir -p ${destination}`.quiet()
-	await $`cp -R ${projectRoot + "/.output/" + browser + "-mv3/."} ${destination}`.quiet()
+	await rm(destination, { recursive: true, force: true })
+	await mkdir(destination, { recursive: true })
+	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
+	await cp(`${projectRoot}/.output/${browser}-mv3`, destination, { recursive: true })
 	const bundled = await Bun.build({
 		entrypoints: [projectRoot + "/tests/support/voice-fixtures.ts"],
 		outdir: destination,
@@ -58,44 +49,4 @@ export async function copyProbeExtension(browser: "chrome" | "firefox", destinat
 		format: "esm",
 	})
 	if (!bundled.success) throw new AggregateError(bundled.logs, "Voice fixture helpers failed to bundle")
-}
-
-const chromeProfiles = new WeakMap<Bun.WebView, string>()
-
-export async function createChromeProbe(extension: string, extraArguments: Array<string> = []) {
-	const executable = await chromeExecutable()
-	const directory = `${projectRoot}/.cache/browser-profiles/${crypto.randomUUID()}`
-	await $`mkdir -p ${directory}`.quiet()
-	const view = new Bun.WebView({
-		backend: {
-			type: "chrome",
-			url: false,
-			...(executable ? { path: executable } : undefined),
-			argv: [
-				...chromeTestProfileArguments,
-				`--disable-extensions-except=${extension}`,
-				`--load-extension=${extension}`,
-				...extraArguments,
-			],
-		},
-		dataStore: { directory },
-	})
-	chromeProfiles.set(view, directory)
-	return view
-}
-
-export async function closeChromeProbe(view: Bun.WebView) {
-	view.close()
-	Bun.WebView.closeAll()
-	const directory = chromeProfiles.get(view)
-	if (directory) {
-		chromeProfiles.delete(view)
-		// Chromium may still write profile files after close.
-		for (let attempt = 0; ; attempt++) {
-			const result = await $`rm -rf ${directory}`.quiet().nothrow()
-			if (result.exitCode === 0) break
-			if (attempt === 4) throw new Error(`Cannot remove probe profile ${directory}: ${result.stderr.toString()}`)
-			await Bun.sleep(100)
-		}
-	}
 }

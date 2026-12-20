@@ -1,3 +1,4 @@
+import { mapConcurrent } from "@@/tools/shared/worker-pool.ts"
 import { join } from "node:path"
 
 // Pin metadata and config hashes only. Never download model weights or samples.
@@ -48,41 +49,31 @@ while (next) {
 	for (const file of (await response.json()) as Array<TreeFile>) files.set(file.path, file)
 	next = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1] ?? ""
 }
-const queue = Object.values(catalog)
-const result: Array<VoiceRecord> = []
-await Promise.all(
-	Array.from({ length: 8 }, async () => {
-		for (;;) {
-			const voice = queue.shift()
-			if (!voice) return
-			const path = Object.keys(voice.files).find((filePath) => filePath.endsWith(".onnx"))
-			if (!path) throw new Error(`Missing model file: ${voice.key}`)
-			const file = files.get(path)
-			if (!file?.lfs?.oid || !/^[a-f0-9]{64}$/.test(file.lfs.oid)) throw new Error(`Missing SHA-256: ${path}`)
-			const configResponse = await fetch(`${base}/${path}.json`)
-			if (!configResponse.ok) throw new Error(`Missing configuration: ${voice.key}`)
-			const configBytes = await configResponse.arrayBuffer()
-			const config = JSON.parse(new TextDecoder().decode(configBytes)) as { phoneme_type?: string }
-			const phonemeType = config.phoneme_type ?? "espeak"
-			const language = voice.language
-			result.push({
-				id: voice.key,
-				name: voice.name === "ljspeech" ? "LJSpeech" : voice.name.replaceAll("_", " "),
-				language: `${language.name_english} (${language.country_english})`,
-				nativeLanguage: language.name_native,
-				locale: language.code.replaceAll("_", "-"),
-				quality: voice.quality,
-				bytes: file.size,
-				sha256: file.lfs.oid,
-				path,
-				configHash: new Bun.CryptoHasher("sha256").update(configBytes).digest("hex"),
-				unsupported: ["espeak", "text"].includes(phonemeType)
-					? null
-					: `Requires the ${phonemeType} pronunciation engine`,
-			})
-		}
-	}),
-)
+const result: Array<VoiceRecord> = await mapConcurrent(Object.values(catalog), 8, async (voice) => {
+	const path = Object.keys(voice.files).find((filePath) => filePath.endsWith(".onnx"))
+	if (!path) throw new Error(`Missing model file: ${voice.key}`)
+	const file = files.get(path)
+	if (!file?.lfs?.oid || !/^[a-f0-9]{64}$/.test(file.lfs.oid)) throw new Error(`Missing SHA-256: ${path}`)
+	const configResponse = await fetch(`${base}/${path}.json`)
+	if (!configResponse.ok) throw new Error(`Missing configuration: ${voice.key}`)
+	const configBytes = await configResponse.arrayBuffer()
+	const config = JSON.parse(new TextDecoder().decode(configBytes)) as { phoneme_type?: string }
+	const phonemeType = config.phoneme_type ?? "espeak"
+	const language = voice.language
+	return {
+		id: voice.key,
+		name: voice.name === "ljspeech" ? "LJSpeech" : voice.name.replaceAll("_", " "),
+		language: `${language.name_english} (${language.country_english})`,
+		nativeLanguage: language.name_native,
+		locale: language.code.replaceAll("_", "-"),
+		quality: voice.quality,
+		bytes: file.size,
+		sha256: file.lfs.oid,
+		path,
+		configHash: new Bun.CryptoHasher("sha256").update(configBytes).digest("hex"),
+		unsupported: ["espeak", "text"].includes(phonemeType) ? null : `Requires the ${phonemeType} pronunciation engine`,
+	}
+})
 result.sort(
 	(a, b) => a.locale.localeCompare(b.locale) || a.name.localeCompare(b.name) || a.quality.localeCompare(b.quality),
 )

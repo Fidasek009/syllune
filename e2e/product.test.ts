@@ -1,27 +1,21 @@
 import type { SpeechPerformance } from "@/speech/diagnostics.ts"
 import type { StoredVoice } from "@/speech/voice-store.ts"
+import type { BrowserContext, CDPSession, Frame, Page } from "playwright"
 import type { browser } from "wxt/browser"
 
 import { readingChunks, sentenceTarget } from "@/reading/chunks.ts"
 import { voices } from "@/speech/catalog.ts"
-import {
-	assert,
-	chromeExtensionId,
-	closeChromeProbe,
-	copyProbeExtension,
-	createChromeProbe,
-	projectRoot,
-	waitFor,
-} from "@@/tests/support/browser.ts"
-import { checkPdfSelection } from "@@/tests/support/checks/check-pdf-selection.ts"
+import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { checkPdfSelection } from "@@/tests/support/checks/pdf-selection.ts"
 import {
 	checkLiveSpeed,
 	checkSpeedFocus,
 	checkSpeedPanel,
 	checkVolume,
 	observePlayerAudio,
-} from "@@/tests/support/checks/check-player-controls.ts"
-import { checkAbortedVoiceDeletion } from "@@/tests/support/checks/check-voice-deletion.ts"
+} from "@@/tests/support/checks/player-controls.ts"
+import { checkAbortedVoiceDeletion } from "@@/tests/support/checks/voice-deletion.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import { observeContextMenu } from "@@/tests/support/observe-context-menu.ts"
 import { pageScript, readHighlightedText } from "@@/tests/support/page-script.ts"
 import { inspectPdf, pdfReaderReady, type PdfReaderState, readPdfReaderState } from "@@/tests/support/pdf-page.ts"
@@ -30,7 +24,7 @@ import {
 	recoverSelectionFromMenu,
 	type RecoveryDriver,
 	type SelectionScope,
-	verifySelectionReplay,
+	verifySelectionContinuation,
 } from "@@/tests/support/reader-scenarios.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, it } from "bun:test"
@@ -115,7 +109,15 @@ async function verifySpeed(player: Evaluate, label: string) {
 	return liveSpeed
 }
 
-/** Self-contained for pageScript. */
+/** Self-contained for page.evaluate. */
+function selectAllChildren(selector: string) {
+	const element = document.querySelector(selector)
+	const selection = window.getSelection()
+	if (!element || !selection) throw new Error("Source selection fixture is unavailable")
+	selection.selectAllChildren(element)
+}
+
+/** Self-contained for page.evaluate. */
 async function chromeReaderContract() {
 	const api = (globalThis as unknown as { chrome: typeof browser }).chrome
 	const tab = await api.tabs.getCurrent()
@@ -237,25 +239,17 @@ async function restoreInstalledVoice() {
 }
 
 describe("chrome product probe", () => {
-	type CdpTarget = { targetId: string; type: string; url: string }
-	type CdpTargets = { targetInfos: Array<CdpTarget> }
-	type CdpSession = { sessionId: string }
 	type ProbeMenuResult = { ok?: boolean; error?: string }
-	type LastPerformance = { lastSpeechPerformance?: SpeechPerformance }
 
 	const root = projectRoot
-	let view!: Awaited<ReturnType<typeof createChromeProbe>>
+	let context!: BrowserContext
+	let voicesPage!: Page
+	let sourcePage!: Page
+	let sourceCdp!: CDPSession
 	let server!: ReturnType<typeof Bun.serve>
 	let extension = ""
 	let extensionId = ""
-	let sessionId = ""
-	let playerSession = ""
 	let tab!: { id: number }
-	let call!: (session: string, method: string, params?: object) => Promise<any>
-	let remote!: (session: string, expression: string, userGesture?: boolean, contextId?: number) => Promise<any>
-	let evaluate!: (expression: string, contextId?: number) => Promise<any>
-	let player!: (expression: string, userGesture?: boolean) => Promise<any>
-	const contexts: Array<{ id: number; origin: string; auxData?: { isDefault?: boolean } }> = []
 	let cold: SpeechPerformance | undefined
 	let warm: SpeechPerformance | undefined
 	let liveSpeed: unknown
@@ -263,10 +257,72 @@ describe("chrome product probe", () => {
 	let recoveredScope!: SelectionScope
 	let selectedText = ""
 	let mdCaptureMs = 0
-	let mdControl!: (expression: string, userGesture?: boolean) => Promise<any>
+	let mdControl!: (expression: string) => Promise<any>
+	const contexts: Array<{ id: number; origin: string; auxData?: { isDefault?: boolean } }> = []
+
+	const findPlayerFrame = (page: Page): Frame | undefined =>
+		page.frames().find((frame) => frame.url().startsWith(`chrome-extension://${extensionId}/player.html`))
+
+	const playerFrame = () => {
+		const frame = findPlayerFrame(sourcePage)
+		if (!frame) throw new Error("The embedded player is missing")
+		return frame
+	}
+
+	// Shared drivers exchange expression strings; evaluate runs them in the target frame.
+	const player: Evaluate = async (expression) => playerFrame().evaluate(expression)
+	const evaluate: Evaluate = async (expression) => sourcePage.evaluate(expression)
+
+	const probeExtension = async (message: object): Promise<ProbeMenuResult | undefined> =>
+		voicesPage.evaluate(async (sent: object) => {
+			const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+			return await api.runtime.sendMessage<object, ProbeMenuResult | undefined>(sent)
+		}, message)
+
+	const injectReader = async (tabId: number) =>
+		voicesPage.evaluate(async (id: number) => {
+			const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+			await api.scripting.executeScript({ target: { tabId: id }, files: ["content-scripts/reader.js"] as never })
+		}, tabId)
+
+	const removeTab = async (tabId: number) =>
+		voicesPage.evaluate(async (id: number) => {
+			const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+			await api.tabs.remove(id)
+		}, tabId)
+
+	const createTab = async (url: string) =>
+		voicesPage.evaluate(async (target: string) => {
+			const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+			const created = await api.tabs.create({ url: target, active: true })
+			if (created.id === undefined) throw new Error("Created tab has no id")
+			return { id: created.id }
+		}, url)
 
 	const lastSpeechPerformance = async () =>
-		(await view.evaluate<LastPerformance>("chrome.storage.local.get('lastSpeechPerformance')")).lastSpeechPerformance
+		voicesPage.evaluate(async () => {
+			const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+			return (await api.storage.local.get("lastSpeechPerformance")).lastSpeechPerformance as
+				SpeechPerformance | undefined
+		})
+
+	// A synthetic click with user activation keeps the source selection the reader scopes from.
+	const pressPlayWithGesture = async () => {
+		const cdp = await context.newCDPSession(playerFrame())
+		try {
+			await cdp.send("Runtime.evaluate", {
+				expression: "document.querySelector('#play').click()",
+				userGesture: true,
+				returnByValue: true,
+				awaitPromise: true,
+			})
+		} finally {
+			await cdp.detach()
+		}
+	}
+
+	const logExceptions = (page: Page) =>
+		page.on("pageerror", (error) => console.log("Browser exception:", (error.stack ?? String(error)).slice(0, 1000)))
 
 	beforeAll(
 		async () => {
@@ -288,134 +344,67 @@ describe("chrome product probe", () => {
 						{ headers: { "Content-Type": "text/html" } },
 					),
 			})
-			view = await createChromeProbe(extension, ["--enable-unsafe-extension-debugging"])
-
-			let sequence = 0
-			// CDP responses vary by method. The transport returns any and callers read their own fields.
-			const calls = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
-			view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
-				const message = JSON.parse(event.data.message)
-				if (message.method === "Runtime.exceptionThrown")
-					console.log("Browser exception:", message.params.exceptionDetails.exception?.description?.slice(0, 1000))
-				if (message.id) {
-					const pending = calls.get(message.id)
-					calls.delete(message.id)
-					if (message.error) pending?.reject(new Error(message.error.message))
-					else pending?.resolve(message.result)
-				}
-			})
-			call = async (session: string, method: string, params: object = {}): Promise<any> => {
-				const id = ++sequence
-				const result = new Promise((resolve, reject) => {
-					const timer = setTimeout(() => {
-						calls.delete(id)
-						reject(new Error(`CDP ${method} did not answer`))
-					}, 30_000)
-					calls.set(id, {
-						resolve: (value) => {
-							clearTimeout(timer)
-							resolve(value)
-						},
-						reject: (error) => {
-							clearTimeout(timer)
-							reject(error)
-						},
-					})
-				})
-				await view.cdp("Target.sendMessageToTarget", {
-					sessionId: session,
-					message: JSON.stringify({ id, method, params }),
-				})
-				return result
-			}
-			remote = async (session: string, expression: string, userGesture = false, contextId?: number) => {
-				const result = await call(session, "Runtime.evaluate", {
-					expression,
-					returnByValue: true,
-					awaitPromise: true,
-					userGesture,
-					...(contextId ? { contextId } : undefined),
-				})
-				if (result.exceptionDetails)
-					throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
-				return result.result.value
-			}
-
-			await view.navigate("about:blank")
-			extensionId = chromeExtensionId(extension)
-			await view.navigate(`chrome-extension://${extensionId}/voices.html`)
-			await waitFor(
-				() => view.evaluate<number>("document.querySelectorAll('section').length"),
-				(value) => value === voices.length,
+			context = await launchExtensionContext(extension)
+			extensionId = await extensionServiceWorkerId(context)
+			voicesPage = await context.newPage()
+			voicesPage.setDefaultTimeout(30_000)
+			voicesPage.setDefaultNavigationTimeout(30_000)
+			logExceptions(voicesPage)
+			await voicesPage.goto(`chrome-extension://${extensionId}/voices.html`)
+			await voicesPage.waitForFunction(
+				(expected: number) => document.querySelectorAll("section").length === expected,
+				voices.length,
+				{ timeout: 60_000 },
 			)
 			console.log("Voice catalog loaded; no model download requested.")
-			const catalogShot = await view.cdp<{ data: string }>("Page.captureScreenshot", { format: "png" })
-			await Bun.write(`${root}/.cache/product-probe/voices-compact.png`, Uint8Array.fromBase64(catalogShot.data))
+			await voicesPage.screenshot({ path: `${root}/.cache/product-probe/voices-compact.png` })
 			assert(
-				await view.evaluate(
-					"document.querySelector('#language-menu [role=option][data-value=\"cs-CZ\"]')?.textContent==='Czech'",
+				await voicesPage.evaluate(
+					() => document.querySelector('#language-menu [role=option][data-value="cs-CZ"]')?.textContent === "Czech",
 				),
 				"Redundant Czech region label remains",
 			)
-			await view.evaluate("chrome.storage.local.set({voice:'en_US-ljspeech-medium#999'})")
-			tab = await view.evaluate<{ id: number }>(
-				`chrome.tabs.create({url:${JSON.stringify(server.url.href)}, active:true})`,
-			)
-			const targets = await view.cdp<CdpTargets>("Target.getTargets")
-			const target = targets.targetInfos.find(
-				(candidate) => candidate.type === "page" && candidate.url.startsWith(server.url.href),
-			)
-			assert(target, "Fixture tab missing")
-			const { sessionId: attachedSessionId } = await view.cdp<CdpSession>("Target.attachToTarget", {
-				targetId: target.targetId,
-				flatten: false,
+			await voicesPage.evaluate(async () => {
+				const api = (globalThis as unknown as { chrome: typeof browser }).chrome
+				await api.storage.local.set({ voice: "en_US-ljspeech-medium#999" })
 			})
-			sessionId = attachedSessionId
-			evaluate = (expression: string, contextId?: number) => remote(sessionId, expression, false, contextId)
-			await waitFor(
-				() => evaluate("document.readyState === 'complete' && !!document.querySelector('#selection')"),
-				Boolean,
-			)
-			await view.evaluate(
-				`chrome.scripting.executeScript({target:{tabId:${tab.id}},files:['content-scripts/reader.js']})`,
-			)
-			await evaluate("window.getSelection().selectAllChildren(document.querySelector('#selection'))")
-			view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
-				const m = JSON.parse(event.data.message)
-				if (event.data.sessionId === sessionId && m.method === "Runtime.executionContextCreated")
-					contexts.push(m.params.context)
-			})
-			await call(sessionId, "Runtime.enable")
-			const started = await view.evaluate<ProbeMenuResult>(
-				`chrome.runtime.sendMessage({type:'probe-context-menu',info:{menuItemId:'read-selection'},tab:{id:${tab.id}}})`,
-			)
-			assert(started?.ok, started?.error ?? "Reader did not start")
-			const playerTarget = await waitFor<{ targetId: string } | undefined>(
-				async () => {
-					const candidateTargets = await view.cdp<CdpTargets>("Target.getTargets")
-					return candidateTargets.targetInfos.find((candidate) =>
-						candidate.url.startsWith(`chrome-extension://${extensionId}/player.html`),
-					)
-				},
-				Boolean,
+			tab = await createTab(server.url.href)
+			const foundPage = await waitFor(
+				async () => context.pages().find((page) => page.url().startsWith(server.url.href)),
+				(page): page is Page => page !== undefined,
 				15,
 			)
-			assert(playerTarget, "The embedded player target is missing")
-			const playerAttached = await view.cdp<CdpSession>("Target.attachToTarget", {
-				targetId: playerTarget.targetId,
-				flatten: false,
+			assert(foundPage, "Fixture tab missing")
+			sourcePage = foundPage
+			sourcePage.setDefaultTimeout(30_000)
+			sourcePage.setDefaultNavigationTimeout(30_000)
+			logExceptions(sourcePage)
+			await sourcePage.waitForFunction(
+				() => document.readyState === "complete" && !!document.querySelector("#selection"),
+				undefined,
+				{ timeout: 60_000 },
+			)
+			await injectReader(tab.id)
+			await sourcePage.evaluate(selectAllChildren, "#selection")
+			sourceCdp = await context.newCDPSession(sourcePage)
+			sourceCdp.on("Runtime.executionContextCreated", (event) => contexts.push(event.context))
+			await sourceCdp.send("Runtime.enable")
+			const started = await probeExtension({
+				type: "probe-context-menu",
+				info: { menuItemId: "read-selection" },
+				tab: { id: tab.id },
 			})
-			playerSession = playerAttached.sessionId
-			await call(playerSession, "Runtime.enable")
-			player = (expression: string, userGesture = false) => remote(playerSession, expression, userGesture)
-			await call(sessionId, "Page.bringToFront")
+			assert(started?.ok, started?.error ?? "Reader did not start")
+			const embeddedPlayer = await waitFor(async () => findPlayerFrame(sourcePage), Boolean, 15)
+			assert(embeddedPlayer, "The embedded player target is missing")
+			await sourcePage.bringToFront()
 		},
 		{ timeout: probeTimeout },
 	)
 
 	afterAll(
 		async () => {
-			if (view) await closeChromeProbe(view)
+			if (context) await context.close()
 			if (server) await server.stop(true)
 		},
 		{ timeout: probeTimeout },
@@ -434,18 +423,8 @@ describe("chrome product probe", () => {
 				["setup-dark", 1000, true],
 				["setup-narrow", 360, false],
 			] as const) {
-				await call(sessionId, "Emulation.setDeviceMetricsOverride", {
-					width,
-					height: 600,
-					deviceScaleFactor: 1,
-					mobile: false,
-				})
-				await call(playerSession, "Emulation.setEmulatedMedia", {
-					features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }],
-				})
-				await call(sessionId, "Emulation.setEmulatedMedia", {
-					features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }],
-				})
+				await sourcePage.setViewportSize({ width, height: 600 })
+				await sourcePage.emulateMedia({ colorScheme: dark ? "dark" : "light" })
 				await waitFor(
 					() => player("Math.abs(innerHeight-document.querySelector('#bar').getBoundingClientRect().height)<2"),
 					Boolean,
@@ -457,24 +436,18 @@ describe("chrome product probe", () => {
 					layout.content <= layout.width && layout.height < 100 && layout.actions.join(",") === "setup,close",
 					JSON.stringify(layout),
 				)
-				const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-				await Bun.write(`${root}/.cache/product-probe/${name}.png`, Uint8Array.fromBase64(shot.data))
+				await sourcePage.screenshot({ path: `${root}/.cache/product-probe/${name}.png` })
 			}
-			await call(sessionId, "Emulation.clearDeviceMetricsOverride")
-			await call(playerSession, "Emulation.setEmulatedMedia", {
-				features: [{ name: "prefers-color-scheme", value: "light" }],
-			})
-			await call(sessionId, "Emulation.setEmulatedMedia", {
-				features: [{ name: "prefers-color-scheme", value: "light" }],
-			})
+			await sourcePage.setViewportSize({ width: 1280, height: 720 })
+			await sourcePage.emulateMedia({ colorScheme: "light" })
 			await player("document.querySelector('#setup').focus()")
-			await call(sessionId, "Input.dispatchKeyEvent", {
+			await sourceCdp.send("Input.dispatchKeyEvent", {
 				type: "keyDown",
 				key: "Tab",
 				code: "Tab",
 				windowsVirtualKeyCode: 9,
 			})
-			await call(sessionId, "Input.dispatchKeyEvent", {
+			await sourceCdp.send("Input.dispatchKeyEvent", {
 				type: "keyUp",
 				key: "Tab",
 				code: "Tab",
@@ -489,7 +462,7 @@ describe("chrome product probe", () => {
 	it(
 		"downloads the English voice on explicit click",
 		async () => {
-			await downloadVoice((expression) => view.evaluate(expression), "en_US-ljspeech-medium")
+			await downloadVoice(async (expression) => voicesPage.evaluate(expression), "en_US-ljspeech-medium")
 			console.log("Explicit download passed integrity check and persisted.")
 		},
 		probeTimeout,
@@ -503,7 +476,12 @@ describe("chrome product probe", () => {
 				(value) => value === "playback",
 			)
 			await assertVoicePicker(player, "en_US-ljspeech-medium", "Stale preference left the voice picker empty")
-			const directReader = await player(pageScript(chromeReaderContract))
+			const directReader = (await playerFrame().evaluate(chromeReaderContract)) as {
+				tab?: number
+				document?: { text?: string }
+				invalid?: { error?: string }
+				stale?: { error?: string }
+			}
 			assert(
 				directReader.tab === tab.id &&
 					typeof directReader.document?.text === "string" &&
@@ -511,7 +489,7 @@ describe("chrome product probe", () => {
 					directReader.stale?.error,
 				`Direct Chrome reader contract failed: ${JSON.stringify(directReader)}`,
 			)
-			await player(pageScript(observeHighlightCommands))
+			await playerFrame().evaluate(observeHighlightCommands)
 			const status = await waitFor(
 				() => player("document.querySelector('#status')?.textContent"),
 				(value) => typeof value === "string" && !value.includes("Preparing") && !value.includes("Getting"),
@@ -528,10 +506,10 @@ describe("chrome product probe", () => {
 			)
 			if ((await player("document.querySelector('#status').textContent")).includes("Press Play")) {
 				console.log("Programmatic entry requires a trusted Play gesture; native context-menu autoplay is not covered.")
-				await player("document.querySelector('#play').click()", true)
+				await playerFrame().locator("#play").click()
 			}
 			const highlight = await waitFor(
-				() => evaluate(readHighlightedText),
+				() => sourcePage.evaluate(readHighlightedText),
 				(value) => typeof value === "string" && value.length > 0,
 				10,
 			).catch(async (error: unknown) => {
@@ -542,15 +520,19 @@ describe("chrome product probe", () => {
 					),
 					contexts,
 				)
-				for (const context of contexts.filter((candidate) => !candidate.auxData?.isDefault)) {
+				for (const executionContext of contexts.filter((candidate) => !candidate.auxData?.isDefault)) {
 					try {
-						console.log("Isolated world highlights:", await evaluate("Array.from(CSS.highlights.keys())", context.id))
+						const evaluated = await sourceCdp.send("Runtime.evaluate", {
+							expression: "Array.from(CSS.highlights.keys())",
+							contextId: executionContext.id,
+							returnByValue: true,
+						})
+						console.log("Isolated world highlights:", evaluated.result?.value)
 					} catch {
 						// This context may not expose CSS highlights.
 					}
 				}
-				const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-				await Bun.write(`${root}/.cache/product-probe/reading.png`, Uint8Array.fromBase64(shot.data))
+				await sourcePage.screenshot({ path: `${root}/.cache/product-probe/reading.png` })
 				throw error
 			})
 			console.log("Highlighted source word:", highlight)
@@ -563,7 +545,7 @@ describe("chrome product probe", () => {
 		async () => {
 			await verifyAbortedAndStaleDeletion({
 				player,
-				voicesPage: (expression) => view.evaluate(expression),
+				voicesPage: async (expression) => voicesPage.evaluate(expression),
 				staleExpression:
 					"chrome.storage.local.set({voiceChange:{id:'en_US-ljspeech-medium',deleted:true,revision:crypto.randomUUID()}})",
 				voiceId: "en_US-ljspeech-medium",
@@ -582,18 +564,17 @@ describe("chrome product probe", () => {
 		async () => {
 			const volume = await player(checkVolume)
 			console.log("Volume controls:", JSON.stringify(volume))
-			const volumeShot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-			await Bun.write(`${root}/.cache/product-probe/volume-open.png`, Uint8Array.fromBase64(volumeShot.data))
+			await sourcePage.screenshot({ path: `${root}/.cache/product-probe/volume-open.png` })
 			await verifyVolumeDismissal({
 				player,
 				pressEscape: async () => {
-					await call(sessionId, "Input.dispatchKeyEvent", {
+					await sourceCdp.send("Input.dispatchKeyEvent", {
 						type: "keyDown",
 						key: "Escape",
 						code: "Escape",
 						windowsVirtualKeyCode: 27,
 					})
-					await call(sessionId, "Input.dispatchKeyEvent", {
+					await sourceCdp.send("Input.dispatchKeyEvent", {
 						type: "keyUp",
 						key: "Escape",
 						code: "Escape",
@@ -601,14 +582,14 @@ describe("chrome product probe", () => {
 					})
 				},
 				clickOutside: async () => {
-					await call(sessionId, "Input.dispatchMouseEvent", {
+					await sourceCdp.send("Input.dispatchMouseEvent", {
 						type: "mousePressed",
 						x: 10,
 						y: 180,
 						button: "left",
 						clickCount: 1,
 					})
-					await call(sessionId, "Input.dispatchMouseEvent", {
+					await sourceCdp.send("Input.dispatchMouseEvent", {
 						type: "mouseReleased",
 						x: 10,
 						y: 180,
@@ -634,18 +615,8 @@ describe("chrome product probe", () => {
 				["playback-dark", 1000],
 				["playback-narrow", 360],
 			] as const) {
-				await call(sessionId, "Emulation.setDeviceMetricsOverride", {
-					width,
-					height: 600,
-					deviceScaleFactor: 1,
-					mobile: false,
-				})
-				await call(playerSession, "Emulation.setEmulatedMedia", {
-					features: [{ name: "prefers-color-scheme", value: "dark" }],
-				})
-				await call(sessionId, "Emulation.setEmulatedMedia", {
-					features: [{ name: "prefers-color-scheme", value: "dark" }],
-				})
+				await sourcePage.setViewportSize({ width, height: 600 })
+				await sourcePage.emulateMedia({ colorScheme: "dark" })
 				await waitFor(
 					() => player("Math.abs(innerHeight-document.querySelector('#bar').getBoundingClientRect().height)<2"),
 					Boolean,
@@ -657,26 +628,19 @@ describe("chrome product probe", () => {
 					layout.quiet && layout.content <= layout.width && layout.height < (width > 500 ? 55 : 120),
 					JSON.stringify(layout),
 				)
-				const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-				await Bun.write(`${root}/.cache/product-probe/${name}.png`, Uint8Array.fromBase64(shot.data))
+				await sourcePage.screenshot({ path: `${root}/.cache/product-probe/${name}.png` })
 				if (name === "playback-dark") {
 					await player("document.querySelector('#rate').click()")
 					await waitFor(
 						() => player("innerHeight>document.querySelector('#bar').getBoundingClientRect().height+50"),
 						Boolean,
 					)
-					const panelShot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-					await Bun.write(`${root}/.cache/product-probe/speed-dark.png`, Uint8Array.fromBase64(panelShot.data))
+					await sourcePage.screenshot({ path: `${root}/.cache/product-probe/speed-dark.png` })
 					await player("document.querySelector('#speed-panel').hidePopover()")
 				}
 			}
-			await call(sessionId, "Emulation.clearDeviceMetricsOverride")
-			await call(playerSession, "Emulation.setEmulatedMedia", {
-				features: [{ name: "prefers-color-scheme", value: "light" }],
-			})
-			await call(sessionId, "Emulation.setEmulatedMedia", {
-				features: [{ name: "prefers-color-scheme", value: "light" }],
-			})
+			await sourcePage.setViewportSize({ width: 1280, height: 720 })
+			await sourcePage.emulateMedia({ colorScheme: "light" })
 			await player("document.querySelector('#play').click()")
 		},
 		probeTimeout,
@@ -693,7 +657,7 @@ describe("chrome product probe", () => {
 				(await evaluate("document.querySelectorAll('[data-read-aloud]').length")) === 1,
 				"A hash change closed the reader",
 			)
-			await view.evaluate(`chrome.runtime.sendMessage({type:'probe-action-click',tab:{id:${tab.id}}})`)
+			await probeExtension({ type: "probe-action-click", tab: { id: tab.id } })
 			assert(
 				(await evaluate("document.documentElement.style.paddingTop")) === paddingBefore,
 				"Toolbar activation changed page padding",
@@ -727,23 +691,18 @@ describe("chrome product probe", () => {
 			recovery = {
 				player,
 				source: evaluate,
-				pressPlay: async () => {
-					await player("document.querySelector('#play').click()", true)
-				},
+				pressPlay: pressPlayWithGesture,
 				readSelectionFromMenu: async () => {
-					const result = await view.evaluate<{ ok?: boolean }>(
-						`chrome.runtime.sendMessage({type:'probe-context-menu',tab:{id:${tab.id}},info:{menuItemId:'read-selection',pageUrl:${JSON.stringify(server.url.href)}}})`,
-					)
+					const result = await probeExtension({
+						type: "probe-context-menu",
+						tab: { id: tab.id },
+						info: { menuItemId: "read-selection", pageUrl: server.url.href },
+					})
 					assert(result?.ok, `Selection menu failed: ${JSON.stringify(result)}`)
 				},
 			}
 			recoveredScope = await recoverSelectionAfterFailure(recovery, "#warm-selection", async () => {
-				await call(sessionId, "Emulation.setDeviceMetricsOverride", {
-					width: 360,
-					height: 600,
-					deviceScaleFactor: 1,
-					mobile: false,
-				})
+				await sourcePage.setViewportSize({ width: 360, height: 600 })
 				await waitFor(
 					() =>
 						player(
@@ -752,7 +711,7 @@ describe("chrome product probe", () => {
 					Boolean,
 				)
 				console.log("Narrow error-state speed panel:", JSON.stringify(await player(checkSpeedPanel)))
-				await call(sessionId, "Emulation.clearDeviceMetricsOverride")
+				await sourcePage.setViewportSize({ width: 1280, height: 720 })
 			})
 			selectedText = recoveredScope.text
 			await waitFor(
@@ -763,16 +722,16 @@ describe("chrome product probe", () => {
 			console.log("Warm first-buffer timings:", JSON.stringify(warm))
 			// Chrome may suspend the paused worker; its death must not evict speech.
 			await player("document.querySelector('#play').click()")
-			await view.cdp("ServiceWorker.enable")
-			const worker = (await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find(
+			await sourceCdp.send("ServiceWorker.enable")
+			const worker = (await sourceCdp.send("Target.getTargets")).targetInfos.find(
 				(candidate) =>
 					candidate.type === "service_worker" && candidate.url.startsWith(`chrome-extension://${extensionId}/`),
 			)
 			assert(worker, "Extension service worker was not found before the restart check")
-			await view.cdp("ServiceWorker.stopAllWorkers")
+			await sourceCdp.send("ServiceWorker.stopAllWorkers")
 			await waitFor(
 				async () =>
-					(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.some(
+					(await sourceCdp.send("Target.getTargets")).targetInfos.some(
 						(candidate) => candidate.targetId === worker.targetId,
 					),
 				(exists) => !exists,
@@ -797,7 +756,7 @@ describe("chrome product probe", () => {
 	)
 
 	it(
-		"sentence navigation and selection replay stay within the selection",
+		"sentence navigation and Play continuation after a selection finishes",
 		async () => {
 			const waitWord = async (word: string) => {
 				try {
@@ -819,11 +778,13 @@ describe("chrome product probe", () => {
 					throw error
 				}
 			}
-			await evaluate("window.getSelection().selectAllChildren(document.querySelector('#warm-selection'))")
+			await sourcePage.evaluate(selectAllChildren, "#warm-selection")
 			await player("probeHighlights.length=0")
-			const navigationReset = await view.evaluate<ProbeMenuResult>(
-				`chrome.runtime.sendMessage({type:'probe-context-menu',tab:{id:${tab.id}},info:{menuItemId:'read-selection',pageUrl:${JSON.stringify(server.url.href)}}})`,
-			)
+			const navigationReset = await probeExtension({
+				type: "probe-context-menu",
+				tab: { id: tab.id },
+				info: { menuItemId: "read-selection", pageUrl: server.url.href },
+			})
 			assert(navigationReset?.ok, `Selection restart failed: ${JSON.stringify(navigationReset)}`)
 			await waitWord("Fresh")
 			await player("probeHighlights.length=0;document.querySelector('#next').click()")
@@ -834,12 +795,11 @@ describe("chrome product probe", () => {
 			await waitWord("A")
 			await player("document.querySelector('#next').click()")
 			await player("probeHighlights.length=0")
-			await verifySelectionReplay(recovery, recoveredScope)
-			await waitWord("Fresh")
+			selectedText = await verifySelectionContinuation(recovery, recoveredScope)
+			await waitWord("Good")
 			await recoverSelectionFromMenu(recovery, "#selection")
 			console.log("The context-menu command recovered the existing reader from failure.")
-			const shot = await call(sessionId, "Page.captureScreenshot", { format: "png" })
-			await Bun.write(`${root}/.cache/product-probe/reading.png`, Uint8Array.fromBase64(shot.data))
+			await sourcePage.screenshot({ path: `${root}/.cache/product-probe/reading.png` })
 			await player("document.querySelector('#play').click()")
 			assert((await player("document.querySelector('#status').textContent")) === "Paused", "Pause state did not update")
 		},
@@ -851,24 +811,30 @@ describe("chrome product probe", () => {
 		async () => {
 			await player("document.querySelector('#close').click()")
 			await waitFor(() => evaluate("document.querySelector('[data-read-aloud]') === null"), Boolean)
-			for (let n = 0; n < 2; n++)
-				await view.evaluate(
-					`chrome.scripting.executeScript({target:{tabId:${tab.id}},files:['content-scripts/reader.js']})`,
-				)
-			await evaluate("window.getSelection().selectAllChildren(document.querySelector('#warm-selection'))")
-			await view.evaluate(
-				`chrome.runtime.sendMessage({type:'probe-context-menu',info:{menuItemId:'read-selection'},tab:{id:${tab.id}}})`,
-			)
+			for (let n = 0; n < 2; n++) await injectReader(tab.id)
+			await sourcePage.evaluate(selectAllChildren, "#warm-selection")
+			await probeExtension({
+				type: "probe-context-menu",
+				info: { menuItemId: "read-selection" },
+				tab: { id: tab.id },
+			})
 			assert(
 				(await evaluate("document.querySelectorAll('[data-read-aloud]').length")) === 1,
 				"Reinjection left stale message listeners",
 			)
-			await view.evaluate(`chrome.tabs.remove(${tab.id})`)
+			await removeTab(tab.id)
 			await waitFor(
-				async () =>
-					(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.some((candidate) =>
-						candidate.url.startsWith(`chrome-extension://${extensionId}/player.html`),
-					),
+				async () => {
+					try {
+						return context
+							.pages()
+							.some((page) =>
+								page.frames().some((frame) => frame.url().startsWith(`chrome-extension://${extensionId}/player.html`)),
+							)
+					} catch {
+						return false
+					}
+				},
 				(exists) => !exists,
 			)
 		},
@@ -879,58 +845,44 @@ describe("chrome product probe", () => {
 		"navigates sentences on the actual MD Dash benchmark",
 		async () => {
 			console.log("Testing sentence navigation on the actual MD Dash benchmark.")
-			const mdTab = await view.evaluate<{ id: number }>(
-				`chrome.tabs.create({url:'https://filipkrasa.salonek.org/projects/md-dash/',active:true})`,
+			const mdTab = await createTab("https://filipkrasa.salonek.org/projects/md-dash/")
+			const mdPage = await waitFor(
+				async () => context.pages().find((page) => page.url() === "https://filipkrasa.salonek.org/projects/md-dash/"),
+				(page): page is Page => page !== undefined,
 			)
-			const mdTarget = await waitFor(
-				async () =>
-					(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find(
-						(candidate) => candidate.url === "https://filipkrasa.salonek.org/projects/md-dash/",
-					),
-				Boolean,
-			)
-			assert(mdTarget, "MD Dash target is missing")
-			const mdSession = (
-				await view.cdp<CdpSession>("Target.attachToTarget", { targetId: mdTarget.targetId, flatten: false })
-			).sessionId
-			await waitFor(
+			assert(mdPage, "MD Dash target is missing")
+			mdPage.setDefaultTimeout(30_000)
+			mdPage.setDefaultNavigationTimeout(30_000)
+			logExceptions(mdPage)
+			await mdPage.waitForFunction(
 				() =>
-					remote(
-						mdSession,
-						"document.readyState === 'complete' && location.href === 'https://filipkrasa.salonek.org/projects/md-dash/' && !!document.querySelector('main')",
-					),
-				Boolean,
+					document.readyState === "complete" &&
+					location.href === "https://filipkrasa.salonek.org/projects/md-dash/" &&
+					!!document.querySelector("main"),
+				undefined,
+				{ timeout: 60_000 },
 			)
-			await view.evaluate(
-				`chrome.scripting.executeScript({target:{tabId:${mdTab.id}},files:['content-scripts/reader.js']})`,
-			)
+			await injectReader(mdTab.id)
 			const captureStarted = performance.now()
-			const mdStarted = await view.evaluate<ProbeMenuResult>(
-				`chrome.runtime.sendMessage({type:'probe-context-menu',info:{menuItemId:'read-article'},tab:{id:${mdTab.id}}})`,
-			)
+			const mdStarted = await probeExtension({
+				type: "probe-context-menu",
+				info: { menuItemId: "read-article" },
+				tab: { id: mdTab.id },
+			})
 			mdCaptureMs = performance.now() - captureStarted
 			assert(mdStarted?.ok, mdStarted?.error ?? "MD Dash article capture failed")
 			console.log("MD Dash article capture and reader creation:", mdCaptureMs.toFixed(1), "ms")
-			const mdPlayer = await waitFor(
-				async () =>
-					(await view.cdp<CdpTargets>("Target.getTargets")).targetInfos.find((candidate) =>
-						candidate.url.startsWith(`chrome-extension://${extensionId}/player.html`),
-					),
-				Boolean,
-			)
-			assert(mdPlayer, "MD Dash player target is missing")
-			const mdPlayerSession = (
-				await view.cdp<CdpSession>("Target.attachToTarget", { targetId: mdPlayer.targetId, flatten: false })
-			).sessionId
-			mdControl = (expression: string, userGesture = false) => remote(mdPlayerSession, expression, userGesture)
-			await call(mdSession, "Page.bringToFront")
-			await mdControl(pageScript(pauseOnFirstHighlight))
+			const mdPlayerFrame = await waitFor(async () => findPlayerFrame(mdPage), Boolean)
+			assert(mdPlayerFrame, "MD Dash player target is missing")
+			mdControl = async (expression) => mdPlayerFrame.evaluate(expression)
+			await mdPage.bringToFront()
+			await mdPlayerFrame.evaluate(pauseOnFirstHighlight)
 			const mdStatus = await waitFor(
 				() => mdControl("document.querySelector('#status')?.textContent ?? ''"),
 				(value) => /Reading|Press Play|Paused|failed/i.test(value),
 				90,
 			)
-			if (mdStatus.includes("Press Play")) await mdControl("document.querySelector('#play').click()", true)
+			if (mdStatus.includes("Press Play")) await mdPlayerFrame.locator("#play").click()
 			await waitFor(
 				() => mdControl("document.querySelector('#status').textContent"),
 				(value) => value === "Paused",
@@ -948,7 +900,7 @@ describe("chrome product probe", () => {
 			for (let n = 0; n < 5; n++) {
 				mdCursor = sentenceTarget(mdChunks, mdCursor, 1)
 				assert(mdCursor > 0, "MD Dash must have several sentence boundaries")
-				await mdControl(pageScript(advanceWithHighlightProbe))
+				await mdPlayerFrame.evaluate(advanceWithHighlightProbe)
 				await waitFor(() => mdControl("!document.querySelector('#play').disabled"), Boolean)
 				await mdControl("document.querySelector('#play').click()")
 				const mdChunk = mdChunks[mdCursor]
@@ -971,8 +923,7 @@ describe("chrome product probe", () => {
 				(value) => value >= previousMdChunk.start && value < previousMdChunk.end,
 				30,
 			)
-			const mdShot = await call(mdSession, "Page.captureScreenshot", { format: "png" })
-			await Bun.write(`${root}/.cache/product-probe/md-dash.png`, Uint8Array.fromBase64(mdShot.data))
+			await mdPage.screenshot({ path: `${root}/.cache/product-probe/md-dash.png` })
 			console.log("MD Dash next/previous navigation passed without restarting at the article beginning.")
 		},
 		probeTimeout,
@@ -981,8 +932,8 @@ describe("chrome product probe", () => {
 	it(
 		"deleting the last voice restores setup and writes evidence",
 		async () => {
-			await view.evaluate("document.querySelector('section .danger').click()")
-			await waitFor(() => view.evaluate<boolean>("!document.querySelector('section .danger')"), Boolean)
+			await voicesPage.evaluate(() => document.querySelector<HTMLElement>("section .danger")?.click())
+			await waitFor(() => voicesPage.evaluate(() => !document.querySelector("section .danger")), Boolean)
 			await waitFor(
 				() => mdControl("document.querySelector('#bar')?.dataset.view"),
 				(value) => value === "setup",
@@ -990,12 +941,15 @@ describe("chrome product probe", () => {
 			await assertSetupView(mdControl, "Deleting the last voice did not restore setup")
 			await mdControl("document.querySelector('#close').click()")
 			console.log("Pause, close, and voice deletion passed.")
+			const browserCdp = await context.newCDPSession(voicesPage)
+			const browserVersion = await browserCdp.send("Browser.getVersion")
+			await browserCdp.detach()
 			await Bun.write(
 				`${root}/.cache/evidence/chrome-product.json`,
 				JSON.stringify(
 					{
 						recordedAt: new Date().toISOString(),
-						browser: await view.cdp("Browser.getVersion"),
+						browser: browserVersion,
 						voice: "en_US-ljspeech-medium",
 						performance: {
 							cold,
@@ -1020,7 +974,7 @@ describe("chrome product probe", () => {
 							"local speech",
 							"word highlighting",
 							"Play replaces the previous scope with the current selection",
-							"selection completion and replay stay within the selection",
+							"selection completion followed by Play continuation into the following text",
 							"pause",
 							"close",
 							"delete",
@@ -1548,7 +1502,7 @@ describe("firefox product probe", () => {
 				},
 			}
 			const recoveredScope = await recoverSelectionAfterFailure(recovery, "#warm-selection")
-			await verifySelectionReplay(recovery, recoveredScope)
+			await verifySelectionContinuation(recovery, recoveredScope)
 			await recoverSelectionFromMenu(recovery, "#selection")
 			console.log("Firefox Play and context-menu commands recovered from playback failure.")
 			await script("document.querySelector('#play').click()")
@@ -1672,7 +1626,7 @@ describe("firefox product probe", () => {
 							"floating speed and volume panels leave bar height unchanged",
 							"Play and background context-menu commands recover from playback failure",
 							"PDF close and context-menu restart without Tab.url, with a new session",
-							"selection completion and replay stay within the selection",
+							"selection completion followed by Play continuation into the following text",
 							"pause",
 							"close",
 							"delete",

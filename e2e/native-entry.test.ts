@@ -1,10 +1,12 @@
 // Native-entry e2e drives real browser and OS context menus against a live display.
 // Run explicitly with `bun test e2e`; `bun test tests` does not discover this directory.
-import { assert, chromeExecutable, chromeExtensionId, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { assert, chromeExecutable, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { extensionServiceWorker } from "@@/tests/support/extension-browser.ts"
 import { nativeEntryFixture, nativeEntryState } from "@@/tests/support/native-entry-fixture.ts"
 import { pageScript } from "@@/tests/support/page-script.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from "playwright"
 
 function elementCenter(selector: string) {
 	const element = document.querySelector(selector)
@@ -27,6 +29,24 @@ function selectFixtureText() {
 	return selection.toString()
 }
 
+function setStoredVoice(id: string) {
+	const api = (
+		globalThis as unknown as {
+			chrome: { storage: { local: { set: (value: { voice: string }) => Promise<void> } } }
+		}
+	).chrome
+	return api.storage.local.set({ voice: id })
+}
+
+function readerDocument() {
+	const api = (
+		globalThis as unknown as {
+			chrome: { runtime: { sendMessage: (message: unknown) => Promise<{ text: string }> } }
+		}
+	).chrome
+	return api.runtime.sendMessage({ type: "reader", session: location.hash.slice(1), command: "document" })
+}
+
 function selectionPointFirefox() {
 	const rect = window.getSelection()?.getRangeAt(0).getClientRects()[0]
 	if (!rect) throw Error("Selection rectangle is missing")
@@ -36,18 +56,15 @@ function selectionPointFirefox() {
 describe("native entry in Chrome", () => {
 	let fixture!: Awaited<ReturnType<typeof nativeEntryFixture>>
 	let profile = ""
-	let chrome: ReturnType<typeof Bun.spawn> | undefined
+	let chromeProc: ReturnType<typeof Bun.spawn> | undefined
 	let chromePid = 0
 	let chromeLog: Promise<string> = Promise.resolve("")
-	let view!: Bun.WebView
-	let closeView: (() => void) | undefined
+	let browser!: Browser
+	let context!: BrowserContext
+	let page!: Page
+	let cdp!: CDPSession
 	let xdo = ""
 	const scriptErrors: Array<unknown> = []
-	// Bun gives no types for these raw CDP payloads.
-	const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
-	let sequence = 0
-	let call!: (session: string, method: string, params?: object) => Promise<any>
-	let remote!: (session: string, expression: string) => Promise<any>
 	let click!: (selector: string) => Promise<void>
 	let visibleWindows!: () => Promise<Array<string>>
 
@@ -84,7 +101,7 @@ describe("native entry in Chrome", () => {
 			],
 			{ stdout: "ignore", stderr: "pipe" },
 		)
-		chrome = proc
+		chromeProc = proc
 		chromePid = proc.pid
 		chromeLog = new Response(proc.stderr).text()
 		const connection = await waitFor(
@@ -96,76 +113,58 @@ describe("native entry in Chrome", () => {
 			Boolean,
 			20,
 		)
-		const [port, path] = connection.trim().split("\n")
-		view = new Bun.WebView({ backend: { type: "chrome", url: "ws://127.0.0.1:" + port + path } })
-		closeView = () => view.close()
-		view.addEventListener("Target.receivedMessageFromTarget", (event: any) => {
-			const m = JSON.parse(event.data.message)
-			if (m.id) {
-				const p = pending.get(m.id)
-				pending.delete(m.id)
-				if (m.error) p?.reject(Error(m.error.message))
-				else p?.resolve(m.result)
-			}
-			if (m.method === "Runtime.exceptionThrown") scriptErrors.push(m.params.exceptionDetails)
-		})
-		call = async (session: string, method: string, params: object = {}) => {
-			const id = ++sequence
-			const result = new Promise<any>((resolve, reject) => {
-				const timer = setTimeout(() => {
-					pending.delete(id)
-					reject(Error(method + " timed out"))
-				}, 30_000)
-				pending.set(id, {
-					resolve: (v) => {
-						clearTimeout(timer)
-						resolve(v)
-					},
-					reject: (e) => {
-						clearTimeout(timer)
-						reject(e)
-					},
-				})
-			})
-			await view.cdp("Target.sendMessageToTarget", {
-				sessionId: session,
-				message: JSON.stringify({ id, method, params }),
-			})
-			return result
-		}
-		remote = async (session: string, expression: string) => {
-			const x = await call(session, "Runtime.evaluate", {
-				expression,
-				awaitPromise: true,
-				returnByValue: true,
-				userGesture: false,
-			})
-			if (x.exceptionDetails) throw Error(JSON.stringify(x.exceptionDetails))
-			return x.result.value
-		}
+		const [port] = connection.trim().split("\n")
+		assert(port, "Chrome remote debugging port is missing")
+		browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 30_000 })
+		const firstContext = browser.contexts()[0]
+		assert(firstContext, "No browser context is visible over CDP")
+		context = firstContext
+		page = context.pages()[0] ?? (await context.newPage())
+		page.setDefaultTimeout(30_000)
+		page.on("pageerror", (error) => scriptErrors.push(error.stack ?? String(error)))
+		cdp = await context.newCDPSession(page)
 		click = async (selector: string) => {
-			await view.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center'})`)
-			const r = await view.evaluate<{ x: number; y: number }>(pageScript(elementCenter, selector))
-			await view.cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...r, button: "left", clickCount: 1 })
-			await view.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...r, button: "left", clickCount: 1 })
+			await page.evaluate(
+				(target: string) => document.querySelector(target)?.scrollIntoView({ block: "center" }),
+				selector,
+			)
+			const r = await page.evaluate(elementCenter, selector)
+			await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...r, button: "left", clickCount: 1 })
+			await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...r, button: "left", clickCount: 1 })
 		}
 		visibleWindows = async () => (await $`${xdo} search --onlyvisible --pid ${proc.pid}`.text()).trim().split("\n")
 	}, 300_000)
 
 	it("downloads the voice through the production control in Chrome", async () => {
 		const { voice } = fixture
-		await view.navigate("chrome-extension://" + chromeExtensionId(fixture.extension) + "/voices.html")
-		await waitFor(() => view.evaluate(`!!document.querySelector('[data-voice="${voice.id}"] .primary')`), Boolean, 20)
+		const serviceWorker = await extensionServiceWorker(context)
+		await page.goto("chrome-extension://" + new URL(serviceWorker.url()).host + "/voices.html")
+		await waitFor(
+			() =>
+				page.evaluate((selector: string) => !!document.querySelector(selector), `[data-voice="${voice.id}"] .primary`),
+			Boolean,
+			20,
+		)
 		await click(`[data-voice="${voice.id}"] .primary`)
-		await waitFor(() => view.evaluate(`!!document.querySelector('[data-voice="${voice.id}"] .danger')`), Boolean, 180)
-		await view.evaluate(`chrome.storage.local.set({voice:"${voice.id}"})`)
-		expect(await view.evaluate(`!!document.querySelector('[data-voice="${voice.id}"] .danger')`)).toBe(true)
+		await waitFor(
+			() =>
+				page.evaluate((selector: string) => !!document.querySelector(selector), `[data-voice="${voice.id}"] .danger`),
+			Boolean,
+			180,
+		)
+		await page.evaluate(setStoredVoice, voice.id)
+		expect(
+			await page.evaluate(
+				(selector: string) => !!document.querySelector(selector),
+				`[data-voice="${voice.id}"] .danger`,
+			),
+		).toBe(true)
 		console.log("Downloaded through production control:", voice.id)
 	}, 300_000)
 
 	it("activates Read selection through the real OS context menu in Chrome", async () => {
-		await view.navigate(fixture.server.url.href)
-		await view.cdp("Page.bringToFront")
+		await page.goto(fixture.server.url.href)
+		await page.bringToFront()
 		const windowIds = (
 			await $`${xdo} search --onlyvisible --all --pid ${chromePid} --name "^Native entry fixture"`.text()
 		)
@@ -176,59 +175,46 @@ describe("native entry in Chrome", () => {
 		expect(windowIds).toHaveLength(1)
 		await $`${xdo} windowfocus --sync ${windowId}`.quiet()
 		const beforeMenu = new Set(await visibleWindows())
-		await view.evaluate('window.getSelection().selectAllChildren(document.querySelector("#selection"))')
-		const r = await view.evaluate<{ x: number; y: number }>(pageScript(selectionPoint))
-		await view.cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...r, button: "right", clickCount: 1 })
-		await view.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...r, button: "right", clickCount: 1 })
+		await page.evaluate(selectFixtureText)
+		const r = await page.evaluate(selectionPoint)
+		await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...r, button: "right", clickCount: 1 })
+		await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...r, button: "right", clickCount: 1 })
 		await waitFor(async () => (await visibleWindows()).some((id) => !beforeMenu.has(id)), Boolean, 5)
 		// OS keys hit Chromium's menu, not our handler.
 		await $`${xdo} key --clearmodifiers End Up Return`.quiet()
 		console.log("Activated native Chrome menu with OS keyboard")
-		await waitFor(() => view.evaluate('!!document.querySelector("[data-read-aloud]")'), Boolean, 20)
-		expect(await view.evaluate('!!document.querySelector("[data-read-aloud]")')).toBe(true)
+		await waitFor(() => page.evaluate(() => !!document.querySelector("[data-read-aloud]")), Boolean, 20)
+		expect(await page.evaluate(() => !!document.querySelector("[data-read-aloud]"))).toBe(true)
 	}, 120_000)
 
 	it("auto-plays the exact selection in Chrome and records evidence", async () => {
-		const target = await waitFor(
-			async () => {
-				const x = await view.cdp<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>(
-					"Target.getTargets",
-				)
-				return x.targetInfos.find((t) => t.type === "iframe" && t.url.includes("/player.html"))
-			},
+		const frame = await waitFor(
+			async () => page.frames().find((candidate) => candidate.url().includes("/player.html")),
 			Boolean,
 			20,
 		)
-		assert(target && typeof target === "object" && "targetId" in target, "Player target is missing")
-		expect(target.targetId).toBeString()
-		const { sessionId } = await view.cdp<{ sessionId: string }>("Target.attachToTarget", {
-			targetId: target.targetId,
-			flatten: false,
-		})
-		await call(sessionId, "Runtime.enable")
+		assert(frame, "Player target is missing")
+		expect(frame.url()).toContain("/player.html")
 		const state = await waitFor(
-			() => remote(sessionId, pageScript(nativeEntryState)),
+			() => frame.evaluate(nativeEntryState),
 			(x) => x.time > 0,
 			180,
 		)
-		const source = await remote(
-			sessionId,
-			'chrome.runtime.sendMessage({type:"reader",session:location.hash.slice(1),command:"document"})',
-		)
+		const source = await frame.evaluate(readerDocument)
 		assert(source.text === fixture.text, "Native reader escaped the selected text")
 		expect(source.text).toBe(fixture.text)
 		assert(scriptErrors.length === 0, "Uncaught player exceptions: " + JSON.stringify(scriptErrors))
 		expect(scriptErrors).toEqual([])
-		const version = await view.cdp<{ product: string }>("Browser.getVersion")
+		const version = await cdp.send("Browser.getVersion")
 		await fixture.record(version.product, state.time)
 		console.log("PASS native Chrome automatic playback and exact selection", fixture.voice.id)
 	}, 300_000)
 
 	afterAll(async () => {
-		closeView?.()
-		Bun.WebView.closeAll()
-		chrome?.kill()
-		if (chrome) await chrome.exited
+		await cdp?.detach().catch(() => {})
+		await browser?.close().catch(() => {})
+		chromeProc?.kill()
+		if (chromeProc) await chromeProc.exited
 		console.log((await chromeLog).slice(-1000))
 		if (profile) await $`rm -rf ${profile}`.quiet()
 		await fixture?.close()

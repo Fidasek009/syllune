@@ -1,12 +1,9 @@
+import type { BrowserContext, Page } from "playwright"
+
 import { catalogVoices as voices } from "@/speech/catalog.ts"
 import { downloadBytes } from "@/speech/download.ts"
-import {
-	chromeExtensionId,
-	closeChromeProbe,
-	copyProbeExtension,
-	createChromeProbe,
-	projectRoot,
-} from "@@/tests/support/browser.ts"
+import { copyProbeExtension, projectRoot } from "@@/tests/support/browser.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import {
 	currentPreview,
 	previewLicenseEvidence,
@@ -14,6 +11,16 @@ import {
 	previewText,
 	selectPreviewVoices,
 } from "@@/tools/previews/voice-preview-catalog.ts"
+
+type RenderedPreview = { audio: string; durationSeconds: number; sampleRate: number; peak: number }
+
+// Runs in the extension page. Playwright serializes this function, so it must not reference outer scope.
+async function renderVoicePreviewInPage(input: { moduleUrl: string; base: string; id: string; text: string }) {
+	const loaded = (await import(input.moduleUrl)) as {
+		renderVoicePreview: (base: string, id: string, text: string) => Promise<RenderedPreview>
+	}
+	return loaded.renderVoicePreview(input.base, input.id, input.text)
+}
 
 // The extension and CI never import this file. Maintainers run it directly.
 const args = process.argv.slice(2)
@@ -84,7 +91,8 @@ for (const path of [
 const rendererSha256 = rendererHash.digest("hex")
 
 // Reuse one browser for the whole run because startup dominates. Each render disposes its own engine.
-let view: Bun.WebView | undefined
+let context: BrowserContext | undefined
+let page: Page | undefined
 try {
 	for (const [index, voice] of selected.entries()) {
 		const { id } = voice
@@ -130,21 +138,20 @@ try {
 				},
 			})
 			try {
-				if (!view) {
-					view = await createChromeProbe(extension, ["--headless=new", "--no-sandbox"])
-					await view.navigate(`chrome-extension://${chromeExtensionId(extension)}/voices.html`)
+				if (!context || !page) {
+					context = await launchExtensionContext(extension)
+					page = await context.newPage()
+					// Synthesis and engine load can take far longer than a click timeout.
+					page.setDefaultTimeout(600_000)
+					page.setDefaultNavigationTimeout(60_000)
+					await page.goto(`chrome-extension://${await extensionServiceWorkerId(context)}/voices.html`)
 				}
-				const response = await view.cdp<{
-					result: { value: { audio: string; durationSeconds: number; sampleRate: number; peak: number } }
-					exceptionDetails?: { text: string; exception?: { description: string } }
-				}>("Runtime.evaluate", {
-					expression: `import(chrome.runtime.getURL('render-voice-preview.js')).then(m=>m.renderVoicePreview(${JSON.stringify(server.url.href)},${JSON.stringify(id)},${JSON.stringify(previewText(voice))}))`,
-					awaitPromise: true,
-					returnByValue: true,
+				const { audio, durationSeconds, sampleRate, peak } = await page.evaluate(renderVoicePreviewInPage, {
+					moduleUrl: new URL("render-voice-preview.js", page.url()).href,
+					base: server.url.href,
+					id,
+					text: previewText(voice),
 				})
-				if (response.exceptionDetails)
-					throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text)
-				const { audio, durationSeconds, sampleRate, peak } = response.result.value
 				if (!Number.isFinite(durationSeconds) || durationSeconds < 2 || durationSeconds > 30 || !(peak > 0.01))
 					throw new Error(`Invalid preview audio: ${id}`)
 				const data = Uint8Array.fromBase64(audio)
@@ -176,14 +183,15 @@ try {
 			const message = error instanceof Error ? error.message : String(error)
 			failures.set(id, message)
 			console.error(`Failed ${id}: ${message}`)
-			if (view) {
-				await closeChromeProbe(view)
-				view = undefined
+			if (context) {
+				await context.close()
+				context = undefined
+				page = undefined
 			}
 		}
 	}
 } finally {
-	if (view) await closeChromeProbe(view)
+	if (context) await context.close()
 }
 await report()
 if (failures.size || (!recheck && selected.some((voice) => voice.unsupported))) process.exitCode = 1

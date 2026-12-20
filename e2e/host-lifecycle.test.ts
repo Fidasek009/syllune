@@ -1,16 +1,10 @@
+import type { BrowserContext, CDPSession, Page } from "playwright"
 import type { browser } from "wxt/browser"
 
 import { instrumentModel } from "@/speech/instrument.ts"
 import { validateConfig, type VoiceConfig } from "@/speech/voice-config.ts"
-import {
-	assert,
-	chromeExtensionId,
-	closeChromeProbe,
-	copyProbeExtension,
-	createChromeProbe,
-	projectRoot,
-	waitFor,
-} from "@@/tests/support/browser.ts"
+import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import { pageScript } from "@@/tests/support/page-script.ts"
 import { afterAll, beforeAll, describe, it } from "bun:test"
 
@@ -65,7 +59,8 @@ function clientConnected() {
 	return !!fixture.__hostFixture?.port && fixture.__hostFixture.disconnected === false
 }
 
-async function installFixtureVoice(sourceHash: string, modelUrl: string, config: VoiceConfig) {
+async function installFixtureVoice(fixture: { sourceHash: string; modelUrl: string; config: VoiceConfig }) {
+	const { sourceHash, modelUrl, config } = fixture
 	// Resolved in the extension page, where copyProbeExtension bundles voice-fixtures.js.
 	const voiceFixturesSpecifier: string = "./voice-fixtures.js"
 	const { writeStoredVoice } = await import(voiceFixturesSpecifier)
@@ -148,16 +143,18 @@ const retentionMs = shortened ? 1600 : 120_000
 const leaseMs = shortened ? 700 : 10_000
 const setupTimeoutMs = 180_000
 
+let context: BrowserContext
+let page: Page
+let cdp: CDPSession
 let extensionId = ""
 let hostUrl = ""
-let view!: Awaited<ReturnType<typeof createChromeProbe>>
-let viewCreated = false
 let fixtureServer: ReturnType<typeof Bun.serve> | undefined
 let initialTargetId = ""
 let reopenedTargetId = ""
 
+// Playwright does not surface the offscreen document as a Page, so its target identity comes from this CDP session.
 async function hostTarget() {
-	const targets = await view.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets")
+	const targets = await cdp.send("Target.getTargets")
 	return targets.targetInfos.find((target) => target.url === hostUrl)
 }
 const waitClosed = () => waitFor(hostTarget, (target) => !target, retentionMs / 1000 + 15)
@@ -214,24 +211,27 @@ describe("host lifecycle", () => {
 				`${await Bun.file(`${extension}/inference.html`).text()}<script src="offscreen-policy-probe.js"></script>`,
 			)
 		}
-		view = await createChromeProbe(extension, ["--enable-unsafe-extension-debugging"])
-		viewCreated = true
-		extensionId = chromeExtensionId(extension)
+		context = await launchExtensionContext(extension)
+		extensionId = await extensionServiceWorkerId(context)
 		hostUrl = `chrome-extension://${extensionId}/inference.html`
+		page = await context.newPage()
+		page.setDefaultTimeout(30_000)
+		page.setDefaultNavigationTimeout(30_000)
+		cdp = await context.newCDPSession(page)
 	}, setupTimeoutMs)
 
 	afterAll(async () => {
-		if (viewCreated) await closeChromeProbe(view)
+		if (context) await context.close()
 		await fixtureServer?.stop(true)
 	}, setupTimeoutMs)
 
 	it("preparation creates the offscreen speech host and a client port connects", async () => {
-		await view.navigate(`chrome-extension://${extensionId}/player.html`)
-		await view.evaluate<boolean>(pageScript(prepareHost))
+		await page.goto(`chrome-extension://${extensionId}/player.html`)
+		await page.evaluate(prepareHost)
 		const initial = await waitFor(hostTarget, Boolean, 15)
 		assert(initial, "Offscreen speech host was not created")
 		initialTargetId = initial.targetId
-		await view.evaluate<boolean>(pageScript(connectHostClient))
+		await page.evaluate(connectHostClient)
 	}, 120_000)
 
 	if (withSpeech) {
@@ -242,11 +242,14 @@ describe("host lifecycle", () => {
 			const parsedConfig: unknown = await Bun.file(`${fixture}.json`).json()
 			validateConfig(parsedConfig)
 			const config = parsedConfig
-			await view.evaluate(pageScript(installFixtureVoice, sourceHash, server.url.href, config))
-			const speech = await view.evaluate<FixtureSpeechResult>(pageScript(speakThroughFixtureHost))
-			await view.evaluate("chrome.storage.session.remove('speechGpuFailed')")
-			const policy = await view.evaluate<{ storageUnavailable: boolean; before: boolean; after: boolean }>(
-				"chrome.runtime.sendMessage({type:'probe-offscreen-policy'})",
+			// The fixture speech RPCs carry their own 90s deadlines, beyond the page default timeout.
+			page.setDefaultTimeout(240_000)
+			await page.evaluate(installFixtureVoice, { sourceHash, modelUrl: server.url.href, config })
+			const speech = await page.evaluate(speakThroughFixtureHost)
+			page.setDefaultTimeout(30_000)
+			await page.evaluate(() => (window as HostFixtureWindow).chrome.storage.session.remove("speechGpuFailed"))
+			const policy: { storageUnavailable: boolean; before: boolean; after: boolean } = await page.evaluate(() =>
+				(window as HostFixtureWindow).chrome.runtime.sendMessage({ type: "probe-offscreen-policy" }),
 			)
 			assert(
 				speech.ok && speech.samples > 0 && speech.words > 0,
@@ -268,7 +271,7 @@ describe("host lifecycle", () => {
 		async () => {
 			await Bun.sleep(retentionMs + leaseMs + 250)
 			assert((await hostTarget())?.targetId === initialTargetId, "Open/paused client lost its speech host")
-			assert(await view.evaluate<boolean>(pageScript(clientConnected)), "Idle host disconnected its open/paused client")
+			assert(await page.evaluate(clientConnected), "Idle host disconnected its open/paused client")
 			console.log("An open/paused client retained the host beyond its idle timeout.")
 		},
 		retentionMs + leaseMs + 120_000,
@@ -277,7 +280,7 @@ describe("host lifecycle", () => {
 	it(
 		"the offscreen document closes after its final client disconnects",
 		async () => {
-			await view.evaluate<boolean>(pageScript(disconnectHostClient))
+			await page.evaluate(disconnectHostClient)
 			await waitClosed()
 			console.log("The offscreen document closed after its final client disconnected.")
 		},
@@ -285,12 +288,12 @@ describe("host lifecycle", () => {
 	)
 
 	it("reopening after idle closure creates a fresh host", async () => {
-		await view.evaluate<boolean>(pageScript(prepareHost))
+		await page.evaluate(prepareHost)
 		const reopened = await waitFor(hostTarget, Boolean, 15)
 		assert(reopened && reopened.targetId !== initialTargetId, "A fresh host was not created after idle closure")
 		reopenedTargetId = reopened.targetId
-		await view.evaluate<boolean>(pageScript(connectHostClient))
-		await view.evaluate<boolean>(pageScript(disconnectHostClient))
+		await page.evaluate(connectHostClient)
+		await page.evaluate(disconnectHostClient)
 	}, 120_000)
 
 	it(
@@ -298,16 +301,13 @@ describe("host lifecycle", () => {
 		async () => {
 			// Reserve before expiry. The connect gap crosses the old deadline, so the host must stay open.
 			await Bun.sleep(Math.max(0, retentionMs - leaseMs / 2))
-			await view.evaluate<boolean>(pageScript(prepareHost))
+			await page.evaluate(prepareHost)
 			await Bun.sleep(leaseMs * 0.75)
 			assert((await hostTarget())?.targetId === reopenedTargetId, "Idle closure beat a reserved preparation")
-			await view.evaluate<boolean>(pageScript(connectHostClient))
-			assert(
-				await view.evaluate<boolean>(pageScript(clientConnected)),
-				"The delayed client did not connect after the preparation lease",
-			)
+			await page.evaluate(connectHostClient)
+			assert(await page.evaluate(clientConnected), "The delayed client did not connect after the preparation lease")
 			console.log("A reserved preparation protected the delayed client connection across the idle deadline.")
-			await view.evaluate<boolean>(pageScript(disconnectHostClient))
+			await page.evaluate(disconnectHostClient)
 			await waitClosed()
 		},
 		retentionMs + leaseMs + (retentionMs / 1000 + 15) * 1000 + 120_000,
@@ -316,7 +316,7 @@ describe("host lifecycle", () => {
 	it(
 		"an unused preparation lease expires and its empty document closes",
 		async () => {
-			await view.evaluate<boolean>(pageScript(prepareHost))
+			await page.evaluate(prepareHost)
 			await waitFor(hostTarget, Boolean, 15)
 			await waitFor(hostTarget, (target) => !target, leaseMs / 1000 + 15)
 			console.log("An unused preparation lease expired and its empty document closed.")
@@ -325,7 +325,7 @@ describe("host lifecycle", () => {
 				JSON.stringify(
 					{
 						recordedAt: new Date().toISOString(),
-						browser: await view.cdp("Browser.getVersion"),
+						browser: await cdp.send("Browser.getVersion"),
 						retentionMs,
 						leaseMs,
 						shortenedDeadlines: shortened,

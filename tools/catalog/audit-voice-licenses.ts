@@ -1,4 +1,5 @@
 import catalog from "@/speech/voices.json"
+import { mapConcurrent } from "@@/tools/shared/worker-pool.ts"
 
 const projectRoot = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
 
@@ -38,17 +39,7 @@ async function inspect(voice: (typeof catalog.voices)[number]) {
 			.map((line) => line.trim()),
 	}
 }
-const entries: Array<Awaited<ReturnType<typeof inspect>>> = []
-let next = 0
-await Promise.all(
-	Array.from({ length: 8 }, async () => {
-		while (next < catalog.voices.length) {
-			const voice = catalog.voices[next++]
-			if (voice === undefined) break
-			entries.push(await inspect(voice))
-		}
-	}),
-)
+const entries = await mapConcurrent(catalog.voices, 8, inspect)
 entries.sort((left, right) => left.id.localeCompare(right.id))
 const result = {
 	reviewedAt: new Date().toISOString().slice(0, 10),

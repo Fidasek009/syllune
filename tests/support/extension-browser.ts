@@ -1,0 +1,34 @@
+import { type BrowserContext, chromium, type Worker } from "playwright"
+
+import { chromeExecutable } from "./browser.ts"
+
+export async function launchExtensionContext(
+	extensionDir: string,
+	extraArgs: ReadonlyArray<string> = [],
+	viewport?: { width: number; height: number },
+): Promise<BrowserContext> {
+	const bundled = chromium.executablePath()
+	const executablePath = (await Bun.file(bundled).exists()) ? bundled : await chromeExecutable()
+	const options: { executablePath?: string; viewport?: { width: number; height: number }; args: Array<string> } = {
+		args: [
+			...extraArgs,
+			`--disable-extensions-except=${extensionDir}`,
+			`--load-extension=${extensionDir}`,
+			// Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
+			"--no-sandbox",
+		],
+	}
+	if (executablePath !== undefined) options.executablePath = executablePath
+	if (viewport !== undefined) options.viewport = viewport
+	return chromium.launchPersistentContext("", options)
+}
+
+export async function extensionServiceWorker(context: BrowserContext): Promise<Worker> {
+	let [serviceWorker] = context.serviceWorkers()
+	serviceWorker ??= await context.waitForEvent("serviceworker")
+	return serviceWorker
+}
+
+export async function extensionServiceWorkerId(context: BrowserContext): Promise<string> {
+	return new URL((await extensionServiceWorker(context)).url()).host
+}

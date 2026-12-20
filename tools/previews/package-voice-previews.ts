@@ -1,6 +1,8 @@
 import { productName } from "@/extension/brand.ts"
 import { voices } from "@/speech/catalog.ts"
 import { currentPreview, type PreviewRecord } from "@@/tools/previews/voice-preview-catalog.ts"
+import { mapConcurrent } from "@@/tools/shared/worker-pool.ts"
+import { mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 const projectRoot = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
@@ -13,8 +15,8 @@ export async function packageVoicePreviews(root = projectRoot) {
 			throw new Error(`Missing or stale original preview: ${voice.id}; regenerate before publishing`)
 	}
 	const destination = `${root}/.cache/preview-delivery`
-	await Bun.$`rm -rf ${destination + "/samples"}`.quiet()
-	await Bun.$`mkdir -p ${destination + "/samples"}`.quiet()
+	await rm(`${destination}/samples`, { recursive: true, force: true })
+	await mkdir(`${destination}/samples`, { recursive: true })
 	const hashes: Record<string, string> = {}
 	for (const voice of voices) {
 		const record = records[voice.id]
@@ -39,24 +41,16 @@ if (import.meta.main) {
 	const { destination, hashes } = await packageVoicePreviews()
 	if (revision) {
 		const entries = Object.entries(hashes)
-		let next = 0
-		await Promise.all(
-			Array.from({ length: 6 }, async () => {
-				while (next < entries.length) {
-					const entry = entries[next++]
-					if (!entry) return
-					const [id, expected] = entry
-					const response = await fetch(
-						`https://raw.githubusercontent.com/Fidasek009/syllune/${revision}/samples/${id}.wav`,
-						{ signal: AbortSignal.timeout(30_000) },
-					)
-					if (!response.ok || response.headers.get("access-control-allow-origin") !== "*")
-						throw new Error(`Original preview not publicly playable: ${id} (${response.status})`)
-					if (new Bun.CryptoHasher("sha256").update(await response.arrayBuffer()).digest("hex") !== expected)
-						throw new Error(`Published recording differs from verified original: ${id}`)
-				}
-			}),
-		)
+		await mapConcurrent(entries, 6, async ([id, expected]) => {
+			const response = await fetch(
+				`https://raw.githubusercontent.com/Fidasek009/syllune/${revision}/samples/${id}.wav`,
+				{ signal: AbortSignal.timeout(30_000) },
+			)
+			if (!response.ok || response.headers.get("access-control-allow-origin") !== "*")
+				throw new Error(`Original preview not publicly playable: ${id} (${response.status})`)
+			if (new Bun.CryptoHasher("sha256").update(await response.arrayBuffer()).digest("hex") !== expected)
+				throw new Error(`Published recording differs from verified original: ${id}`)
+		})
 		await Bun.write(
 			join(import.meta.dir, "..", "..", "src/speech/previews.json"),
 			JSON.stringify({ revision, recordings: hashes }, null, "\t") + "\n",
