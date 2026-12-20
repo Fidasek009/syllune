@@ -1,20 +1,17 @@
-import type { BrowserContext, Page } from "playwright"
+import type { Page } from "@playwright/test"
 
 import { voices as catalog } from "@/speech/catalog.ts"
-import { copyProbeExtension, projectRoot } from "@@/tests/support/browser.ts"
-import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
-import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { projectRoot } from "@@/tools/shared/harness.ts"
+
+import { expect, test } from "./fixtures.ts"
 
 const voices = catalog.filter((voice) => voice.previewUrl)
 
 const root = projectRoot
-const extension = `${root}/.cache/preview-probe`
 const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []
 const retried: Array<string> = []
 const exceptions: Array<string> = []
-let context: BrowserContext
-let page: Page
 
 type PreviewAudioObservation = {
 	__previewFailures: Array<{ url: string; error: string; media?: string }>
@@ -67,7 +64,7 @@ function previewState(selector: string) {
 }
 
 // waitForFunction resolves on any truthy return, so compare the state inside the page.
-const waitForPreviewState = (selector: string, expected: string) =>
+const waitForPreviewState = (page: Page, selector: string, expected: string) =>
 	page.waitForFunction(
 		({ selector: target, expected: want }: { selector: string; expected: string }) => {
 			const button = document.querySelector(target)
@@ -77,134 +74,128 @@ const waitForPreviewState = (selector: string, expected: string) =>
 		{ selector, expected },
 	)
 
-describe("voice previews in the packaged extension", () => {
-	beforeAll(async () => {
+test.describe.configure({ mode: "serial" })
+
+test.describe("voice previews in the packaged extension", () => {
+	test.beforeAll(async ({ extensionId, extensionPage }) => {
+		test.setTimeout(120_000)
 		if (!voices.length) throw new Error("No catalog previews are available to verify")
-		await copyProbeExtension("chrome", extension)
-		context = await launchExtensionContext(extension)
-		const id = await extensionServiceWorkerId(context)
-		page = await context.newPage()
-		page.setDefaultTimeout(30_000)
-		page.setDefaultNavigationTimeout(30_000)
-		page.on("request", (request) => {
+		extensionPage.setDefaultTimeout(30_000)
+		extensionPage.setDefaultNavigationTimeout(30_000)
+		extensionPage.on("request", (request) => {
 			const url = request.url()
 			if (/^https?:/.test(url)) requests.push(url)
 		})
-		page.on("requestfailed", (request) => {
+		extensionPage.on("requestfailed", (request) => {
 			const errorText = request.failure()?.errorText
 			// Stopping a preview aborts its fetch; CDP reported those failures as canceled.
 			if (errorText && errorText !== "net::ERR_ABORTED") networkFailures.push({ url: request.url(), errorText })
 		})
-		page.on("response", (response) => {
+		extensionPage.on("response", (response) => {
 			if (response.status() >= 400)
 				networkFailures.push({ url: response.url(), errorText: `HTTP ${response.status()}` })
 		})
-		page.on("pageerror", (error) => {
+		extensionPage.on("pageerror", (error) => {
 			exceptions.push(error.stack ?? String(error))
 		})
-		await page.addInitScript(installPreviewAudioObservation)
-		await page.goto(`chrome-extension://${id}/voices.html`)
-		await page.waitForFunction(
+		await extensionPage.addInitScript(installPreviewAudioObservation)
+		await extensionPage.goto(`chrome-extension://${extensionId}/voices.html`)
+		await extensionPage.waitForFunction(
 			(expected: number) => document.querySelectorAll("section").length === expected,
 			catalog.length,
 		)
-	}, 120_000)
-
-	afterAll(async () => {
-		if (context) await context.close()
 	})
 
-	it("packaged chrome and firefox builds contain no bundled audio", async () => {
+	test("packaged chrome and firefox builds contain no bundled audio", async () => {
+		test.setTimeout(60_000)
 		for (const browser of ["chrome", "firefox"]) {
 			const build = `${root}/.output/${browser}-mv3`
 			expect(await Bun.file(`${build}/manifest.json`).exists(), `Packaged build is missing: ${build}`).toBe(true)
 			const packaged = await Array.fromAsync(new Bun.Glob("**/*.{wav,mp3,ogg,m4a}").scan(build))
 			expect(packaged, `Bundled audio remains: ${packaged.join(", ")}`).toEqual([])
 		}
-	}, 60_000)
+	})
 
-	it("requests no preview before Listen is pressed", () => {
+	test("requests no preview before Listen is pressed", () => {
 		expect(requests, `Unexpected request before Listen: ${requests.join(", ")}`).toEqual([])
 	})
 
-	it(
-		"streams every catalog preview only after Listen, with a valid duration",
-		async () => {
-			for (const voice of voices) {
-				const selector = `[data-voice="${voice.id}"] [data-action="preview"]`
-				for (let attempt = 0; ; attempt++) {
-					await page.click(selector)
-					try {
-						await waitForPreviewState(selector, "true")
-						await page.waitForFunction(
-							() => ((globalThis as unknown as PreviewAudioObservation).__previewAudio?.currentTime ?? 0) > 0,
+	test("streams every catalog preview only after Listen, with a valid duration", async ({ extensionPage }) => {
+		test.setTimeout(voices.length * 60_000)
+		for (const voice of voices) {
+			const selector = `[data-voice="${voice.id}"] [data-action="preview"]`
+			for (let attempt = 0; ; attempt++) {
+				await extensionPage.click(selector)
+				try {
+					await waitForPreviewState(extensionPage, selector, "true")
+					await extensionPage.waitForFunction(
+						() => ((globalThis as unknown as PreviewAudioObservation).__previewAudio?.currentTime ?? 0) > 0,
+					)
+					break
+				} catch (cause) {
+					// The VM network can change during a run. Retry once through the UI. A second failure fails this test.
+					if (
+						attempt === 0 &&
+						networkFailures.some(
+							(failure) => failure.url === voice.previewUrl && failure.errorText === "net::ERR_NETWORK_CHANGED",
 						)
-						break
-					} catch (cause) {
-						// The VM network can change during a run. Retry once through the UI. A second failure fails this test.
-						if (
-							attempt === 0 &&
-							networkFailures.some(
-								(failure) => failure.url === voice.previewUrl && failure.errorText === "net::ERR_NETWORK_CHANGED",
-							)
-						) {
-							retried.push(voice.id)
-							if ((await page.evaluate(previewState, selector)) !== "false") await page.click(selector)
-							continue
-						}
-						const detail = await page.evaluate(() =>
-							JSON.stringify({
-								status: document.querySelector("#status")?.textContent,
-								failures: (globalThis as unknown as PreviewAudioObservation).__previewFailures,
-							}),
-						)
-						throw new Error(`Preview failed for ${voice.id}: ${detail}; network: ${JSON.stringify(networkFailures)}`, {
-							cause,
-						})
+					) {
+						retried.push(voice.id)
+						if ((await extensionPage.evaluate(previewState, selector)) !== "false") await extensionPage.click(selector)
+						continue
 					}
-				}
-				const duration = await page.evaluate(
-					() => (globalThis as unknown as PreviewAudioObservation).__previewAudio?.duration ?? Number.NaN,
-				)
-				expect(
-					Number.isFinite(duration) && duration >= 2 && duration <= 30,
-					`Invalid preview duration for ${voice.id}: ${duration}`,
-				).toBe(true)
-				const previewUrl = voice.previewUrl
-				expect(
-					previewUrl ? requests.includes(previewUrl) : false,
-					"Expected pinned preview URL was not requested",
-				).toBe(true)
-				if (voice === voices[0]) {
-					const unchanged = await page.evaluate(previewSurvivesFilter, selector)
-					expect(unchanged, "Filtering interrupted or rebuilt the playing preview").toBe(true)
+					const detail = await extensionPage.evaluate(() =>
+						JSON.stringify({
+							status: document.querySelector("#status")?.textContent,
+							failures: (globalThis as unknown as PreviewAudioObservation).__previewFailures,
+						}),
+					)
+					throw new Error(`Preview failed for ${voice.id}: ${detail}; network: ${JSON.stringify(networkFailures)}`, {
+						cause,
+					})
 				}
 			}
-		},
-		voices.length * 60_000,
-	)
+			const duration = await extensionPage.evaluate(
+				() => (globalThis as unknown as PreviewAudioObservation).__previewAudio?.duration ?? Number.NaN,
+			)
+			expect(
+				Number.isFinite(duration) && duration >= 2 && duration <= 30,
+				`Invalid preview duration for ${voice.id}: ${duration}`,
+			).toBe(true)
+			const previewUrl = voice.previewUrl
+			expect(previewUrl ? requests.includes(previewUrl) : false, "Expected pinned preview URL was not requested").toBe(
+				true,
+			)
+			if (voice === voices[0]) {
+				const unchanged = await extensionPage.evaluate(previewSurvivesFilter, selector)
+				expect(unchanged, "Filtering interrupted or rebuilt the playing preview").toBe(true)
+			}
+		}
+	})
 
-	it("stops the last preview and fetches nothing but preview audio", async () => {
+	test("stops the last preview and fetches nothing but preview audio", async ({ extensionPage }) => {
+		test.setTimeout(60_000)
 		const lastVoice = voices.at(-1)
 		if (!lastVoice) throw new Error("No catalog previews are available to verify")
 		const lastSelector = `[data-voice="${lastVoice.id}"] [data-action="preview"]`
-		await page.click(lastSelector)
-		await waitForPreviewState(lastSelector, "false")
+		await extensionPage.click(lastSelector)
+		await waitForPreviewState(extensionPage, lastSelector, "false")
 		expect(
 			requests.some((url) => !voices.some((voice) => voice.previewUrl === url)),
 			"A preview fetched something other than its audio",
 		).toBe(false)
-	}, 60_000)
+	})
 
-	it("shows Preview unavailable offline without browser exceptions", async () => {
-		await context.setOffline(true)
-		const cdp = await context.newCDPSession(page)
+	test("shows Preview unavailable offline without browser exceptions", async ({ extensionContext, extensionPage }) => {
+		test.setTimeout(60_000)
+		await extensionContext.setOffline(true)
+		const cdp = await extensionContext.newCDPSession(extensionPage)
 		await cdp.send("Network.enable")
 		await cdp.send("Network.setCacheDisabled", { cacheDisabled: true })
 		const firstVoice = voices[0]
 		if (!firstVoice) throw new Error("No catalog previews are available to verify")
-		await page.click(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)
-		await page.waitForFunction(
+		await extensionPage.click(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)
+		await extensionPage.waitForFunction(
 			() => document.querySelector("#status")?.textContent?.includes("Preview unavailable") ?? false,
 		)
 		await cdp.detach()
@@ -212,5 +203,5 @@ describe("voice previews in the packaged extension", () => {
 		console.log(
 			`Both packages exclude audio. No preview prefetch. All ${voices.length} catalog samples play; switching, stop, and offline recovery pass. No model requests. Network-change retries: ${retried.length} (${retried.join(", ")}).`,
 		)
-	}, 60_000)
+	})
 })

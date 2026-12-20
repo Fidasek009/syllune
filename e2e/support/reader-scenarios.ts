@@ -1,14 +1,15 @@
 import type { browser } from "wxt/browser"
 
 import { playbackCopy } from "@/playback/copy.ts"
+import { assert, waitFor } from "@@/tools/shared/harness.ts"
 
-import { assert, waitFor } from "./browser.ts"
-import { failNextPlayback } from "./checks/player-controls.ts"
-import { pageScript } from "./page-script.ts"
+import { failNextPlaybackInBrowser } from "./checks/player-controls.ts"
 
+// Drivers receive typed page functions. Chrome passes them to page.evaluate;
+// Firefox serializes them through pageScript.
 export type RecoveryDriver = {
-	player<T>(expression: string): Promise<T>
-	source<T>(expression: string): Promise<T>
+	player<T>(operation: () => T | Promise<T>): Promise<T>
+	source<T>(operation: (selector: string) => T | Promise<T>, selector: string): Promise<T>
 	pressPlay(): Promise<void>
 	readSelectionFromMenu(): Promise<void>
 }
@@ -56,11 +57,11 @@ function selectSource(selector: string) {
 	return text
 }
 
-const readState = (driver: RecoveryDriver) => driver.player<ReturnType<typeof playerState>>(pageScript(playerState))
-const readScope = (driver: RecoveryDriver) => driver.player<string>(pageScript(currentScope))
+const readState = (driver: RecoveryDriver) => driver.player<ReturnType<typeof playerState>>(playerState)
+const readScope = (driver: RecoveryDriver) => driver.player<string>(currentScope)
 
 async function failAndCheckRetry(driver: RecoveryDriver) {
-	await driver.player(failNextPlayback)
+	await driver.player(failNextPlaybackInBrowser)
 	const failed = await waitFor(
 		() => readState(driver),
 		(state) => state.status === playbackCopy.failed,
@@ -84,7 +85,7 @@ export async function recoverSelectionAfterFailure(
 	const session = (await readState(driver)).session
 	await failAndCheckRetry(driver)
 	await afterFailure?.()
-	const text = await driver.source<string>(pageScript(selectSource, selector))
+	const text = await driver.source<string>(selectSource, selector)
 	await driver.pressPlay()
 	const scope = { text, session }
 	await assertScope(driver, scope)
@@ -122,7 +123,7 @@ export async function verifySelectionContinuation(driver: RecoveryDriver, scope:
 export async function recoverSelectionFromMenu(driver: RecoveryDriver, selector: string) {
 	const session = (await readState(driver)).session
 	await failAndCheckRetry(driver)
-	const text = await driver.source<string>(pageScript(selectSource, selector))
+	const text = await driver.source<string>(selectSource, selector)
 	await driver.readSelectionFromMenu()
 	const recovered = await waitFor(
 		() => readState(driver),

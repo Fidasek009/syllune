@@ -1,4 +1,4 @@
-import { pageScript } from "./page-script.ts"
+import { pageScript } from "@@/tools/shared/page-script.ts"
 
 export type PdfReaderState = { status: string; player: boolean }
 

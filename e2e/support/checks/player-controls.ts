@@ -1,86 +1,6 @@
-import type { browser } from "wxt/browser"
+import type { ProbeWindow } from "@@/tools/shared/observe-player-audio.ts"
 
-import { pageScript } from "@@/tests/support/page-script.ts"
-
-type AudioObservation = {
-	sources: number
-	stops: number
-	starts: Array<{ requestedAt: number }>
-	lastStop: number
-	elements: Array<HTMLMediaElement>
-	mediaActions: Map<MediaSessionAction, MediaSessionActionHandler | null>
-}
-
-type ProbeWindow = Window &
-	typeof globalThis & {
-		__probeAudio: AudioObservation
-		browser?: Pick<typeof browser, "storage">
-		chrome?: Pick<typeof browser, "storage">
-	}
-
-// pageScript serializes this function into test copies. It must not reference outer scope.
-function installAudioObservation() {
-	const probeWindow = window as ProbeWindow
-	const audio: AudioObservation = {
-		sources: 0,
-		stops: 0,
-		starts: [],
-		lastStop: 0,
-		mediaActions: new Map(),
-		elements: [],
-	}
-	probeWindow.__probeAudio = audio
-	const register = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession)
-	navigator.mediaSession.setActionHandler = (action, handler) => {
-		register(action, handler)
-		audio.mediaActions.set(action, handler)
-	}
-	window.addEventListener("error", (event) => {
-		document.documentElement.dataset.probeError = event.message
-	})
-	window.addEventListener("unhandledrejection", (event) => {
-		document.documentElement.dataset.probeRejection = String(event.reason)
-	})
-	window.addEventListener("message", (event) => {
-		if (event.source !== window.parent) return
-		const message: unknown = event.data
-		if (message && typeof message === "object" && "type" in message && message.type === "read-aloud-source-changed")
-			document.body.dataset.probeControlChange = "message"
-	})
-	const NativeAudio = window.Audio
-	// Replace the constructor to record playback. The replacement does not match the Audio type, so cast it.
-	window.Audio = function (src?: string) {
-		if (document.body.hasAttribute("data-probe-fail-buffer")) {
-			document.body.removeAttribute("data-probe-fail-buffer")
-			throw new Error("Internal test diagnostic")
-		}
-		const element = new NativeAudio(src)
-		audio.elements.push(element)
-		audio.sources++
-		const pause = element.pause.bind(element),
-			play = element.play.bind(element)
-		element.pause = () => {
-			if (!element.paused) {
-				audio.stops++
-				audio.lastStop = performance.now()
-			}
-			pause()
-		}
-		element.play = async () => {
-			const wasPaused = element.paused
-			await play()
-			if (wasPaused) audio.starts.push({ requestedAt: performance.now() })
-		}
-		return element
-	} as unknown as typeof Audio
-}
-
-// Test copies only. This helper allows one explicit output failure.
-export async function observePlayerAudio(directory: string) {
-	await Bun.write(`${directory}/probe-audio.js`, pageScript(installAudioObservation))
-	const html = Bun.file(`${directory}/player.html`)
-	await Bun.write(html, (await html.text()).replace("<head>", '<head><script src="probe-audio.js"></script>'))
-}
+import { pageScript } from "@@/tools/shared/page-script.ts"
 
 // This check requires active playback. Drivers check keyboard dismissal.
 async function verifyVolume() {
@@ -191,7 +111,13 @@ async function verifySpeedPanel(verifyLiveAdjustment = false) {
 	const deadline = performance.now() + 1500
 	while (performance.now() < deadline) {
 		const rect = panel.getBoundingClientRect()
-		if (panel.matches(":popover-open") && rect.bottom <= innerHeight && rect.top >= barHeight + 7) break
+		if (
+			panel.matches(":popover-open") &&
+			document.activeElement?.id === "speed" &&
+			rect.bottom <= innerHeight &&
+			rect.top >= barHeight + 7
+		)
+			break
 		await new Promise((resolve) => {
 			setTimeout(resolve, 25)
 		})
@@ -229,6 +155,11 @@ export const checkVolume = pageScript(verifyVolume)
 export const checkSpeedPanel = pageScript(verifySpeedPanel)
 export const checkSpeedFocus = pageScript(verifySpeedPanel, true)
 export const failNextPlayback = pageScript(failPlayback)
+// Raw in-page functions for Chrome legs, which pass typed functions to page.evaluate.
+// Aliases keep the pageScript strings above byte-identical for Firefox legs.
+export const checkVolumeInBrowser = verifyVolume
+export const checkSpeedPanelInBrowser = verifySpeedPanel
+export const failNextPlaybackInBrowser = failPlayback
 
 async function verifyLiveSpeed() {
 	const observation = (window as ProbeWindow).__probeAudio
@@ -243,11 +174,22 @@ async function verifyLiveSpeed() {
 	slider.dispatchEvent(new Event("input"))
 	if (audio.playbackRate !== 1.1 || !audio.preservesPitch) throw new Error("Live speed must preserve pitch")
 	slider.dispatchEvent(new Event("change"))
-	await new Promise((resolve) => {
-		setTimeout(resolve, 150)
-	})
+	const deadline = performance.now() + 1500
+	while (performance.now() < deadline) {
+		if (
+			!audio.paused &&
+			audio.currentTime > time &&
+			observation.starts.length === starts &&
+			observation.stops === stops
+		)
+			break
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+	}
 	if (audio.paused || audio.currentTime <= time || observation.starts.length !== starts || observation.stops !== stops)
 		throw new Error("Speed change interrupted playback")
 	return { playbackRate: audio.playbackRate, preservesPitch: audio.preservesPitch }
 }
 export const checkLiveSpeed = pageScript(verifyLiveSpeed)
+export const checkLiveSpeedInBrowser = verifyLiveSpeed

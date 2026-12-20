@@ -1,7 +1,7 @@
 import { $ } from "bun"
 
 // Linux tests use a private PulseAudio sink through this script. The script destroys the sink on exit.
-const root = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
+const root = Bun.fileURLToPath(new URL("../", import.meta.url)).replace(/[\\/]$/u, "")
 const distribution = `${root}/.cache/test-audio/pulse`
 const moduleDirectories = await Array.fromAsync(
 	new Bun.Glob("usr/lib/pulse-*/modules").scan({ cwd: distribution, onlyFiles: false }),

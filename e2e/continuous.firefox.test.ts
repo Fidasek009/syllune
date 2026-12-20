@@ -1,13 +1,11 @@
-import type { BrowserContext, Page } from "playwright"
 import type { browser as extensionBrowser } from "wxt/browser"
 
-import { copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
-import { checkContinuousEntry, installContinuousEntryProbe } from "@@/tests/support/checks/continuous-entry.ts"
-import { checkContinuousPdf } from "@@/tests/support/checks/continuous-pdf.ts"
-import { observePdfIndexing } from "@@/tests/support/checks/pdf-indexing.ts"
-import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
-import { observeContextMenu } from "@@/tests/support/observe-context-menu.ts"
-import { pageScript } from "@@/tests/support/page-script.ts"
+import { checkContinuousEntry, installContinuousEntryProbe } from "@@/e2e/support/checks/continuous-entry.ts"
+import { checkContinuousPdf } from "@@/e2e/support/checks/continuous-pdf.ts"
+import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
+import { observePdfIndexing } from "@@/e2e/support/observe-pdf-indexing.ts"
+import { copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
+import { pageScript } from "@@/tools/shared/page-script.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
 
@@ -80,8 +78,7 @@ async function preparePdfMapping() {
 	await api.storage.session.set({ pdfReaders: { [tab.id]: 0 } })
 }
 
-const firefox = Bun.argv.includes("--firefox")
-const browser = firefox ? "firefox" : "chrome"
+const browser = "firefox"
 const timeoutMs = 120_000
 
 describe("continuous reading", () => {
@@ -97,8 +94,6 @@ describe("continuous reading", () => {
 		throw new Error("Browser probe was not started")
 	}
 	let closeBrowser: () => Promise<void> = async () => {}
-	let context: BrowserContext
-	let page: Page
 	let web: WebResult | undefined
 	let entry: EntryResult | undefined
 	let continuousPdf: PdfResult | undefined
@@ -114,7 +109,7 @@ describe("continuous reading", () => {
 			(await playerHtml.text()).replace("<head>", '<head><script src="probe-continuous-entry.js"></script>'),
 		)
 		const built = await Bun.build({
-			entrypoints: [`${projectRoot}/tests/support/checks/continuous-web.ts`],
+			entrypoints: [`${projectRoot}/e2e/support/continuous-web.ts`],
 			outdir: directory,
 			target: "browser",
 		})
@@ -144,100 +139,78 @@ describe("continuous reading", () => {
 		manifest.host_permissions = ["http://127.0.0.1/*"]
 		await Bun.write(`${directory}/manifest.json`, JSON.stringify(manifest))
 
-		if (!firefox) {
-			context = await launchExtensionContext(directory)
-			closeBrowser = async () => {
-				await context.close()
-			}
-			try {
-				extensionRoot = `chrome-extension://${await extensionServiceWorkerId(context)}`
-				page = await context.newPage()
-				page.setDefaultTimeout(30_000)
-				page.setDefaultNavigationTimeout(30_000)
-				const cdp = await context.newCDPSession(page)
-				try {
-					browserVersion = (await cdp.send("Browser.getVersion")).product
-				} finally {
-					await cdp.detach()
-				}
-			} catch (error) {
-				await closeBrowser()
-				throw error
-			}
-		} else {
-			const profiles = `${directory}/profiles`
-			await $`mkdir -p ${profiles}`.quiet()
-			const driver = Bun.spawn(
-				[
-					Bun.env.GECKODRIVER ?? "/snap/bin/geckodriver",
-					"--port",
-					"0",
-					"--profile-root",
-					profiles,
-					"--allow-system-access",
-				],
-				{
-					stdout: "pipe",
-					stderr: "pipe",
-				},
-			)
-			let log = "",
-				endpoint = "",
-				session = ""
-			const consume = async (stream: ReadableStream<Uint8Array>) => {
-				for await (const chunk of stream) log += new TextDecoder().decode(chunk)
-			}
-			const readers = [consume(driver.stdout), consume(driver.stderr)]
-			async function command<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
-				const response = await fetch(endpoint + path, {
-					method,
-					headers: { "Content-Type": "application/json" },
-					...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-					signal: AbortSignal.timeout(30_000),
-				})
-				const result = (await response.json()) as { value: T }
-				if (!response.ok) throw new Error(`WebDriver ${response.status}: ${JSON.stringify(result.value)}`)
-				return result.value
-			}
-			closeBrowser = async () => {
-				if (session) await command(`/session/${session}`, undefined, "DELETE").catch(() => {})
-				driver.kill()
-				await Promise.all(readers)
-			}
-			try {
-				endpoint = await waitFor(async () => {
-					if (driver.exitCode !== null) throw new Error(log)
-					const match = log.match(/Listening on (127\.0\.0\.1:\d+)/u)
-					return match ? `http://${match[1]}` : ""
-				}, Boolean)
-				const uuid = "eec065b1-d436-410e-b0c8-de2b514f8e98"
-				const created = await command<{ sessionId: string; capabilities: { browserVersion: string } }>("/session", {
-					capabilities: {
-						alwaysMatch: {
-							browserName: "firefox",
-							"moz:firefoxOptions": {
-								binary: Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox",
-								args: ["-headless"],
-								prefs: {
-									"extensions.webextensions.uuids": JSON.stringify({
-										[manifest.browser_specific_settings.gecko.id]: uuid,
-									}),
-								},
+		const profiles = `${directory}/profiles`
+		await $`mkdir -p ${profiles}`.quiet()
+		const driver = Bun.spawn(
+			[
+				Bun.env.GECKODRIVER ?? "/snap/bin/geckodriver",
+				"--port",
+				"0",
+				"--profile-root",
+				profiles,
+				"--allow-system-access",
+			],
+			{
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		)
+		let log = "",
+			endpoint = "",
+			session = ""
+		const consume = async (stream: ReadableStream<Uint8Array>) => {
+			for await (const chunk of stream) log += new TextDecoder().decode(chunk)
+		}
+		const readers = [consume(driver.stdout), consume(driver.stderr)]
+		async function command<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
+			const response = await fetch(endpoint + path, {
+				method,
+				headers: { "Content-Type": "application/json" },
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				signal: AbortSignal.timeout(30_000),
+			})
+			const result = (await response.json()) as { value: T }
+			if (!response.ok) throw new Error(`WebDriver ${response.status}: ${JSON.stringify(result.value)}`)
+			return result.value
+		}
+		closeBrowser = async () => {
+			if (session) await command(`/session/${session}`, undefined, "DELETE").catch(() => {})
+			driver.kill()
+			await Promise.all(readers)
+		}
+		try {
+			endpoint = await waitFor(async () => {
+				if (driver.exitCode !== null) throw new Error(log)
+				const match = log.match(/Listening on (127\.0\.0\.1:\d+)/u)
+				return match ? `http://${match[1]}` : ""
+			}, Boolean)
+			const uuid = "eec065b1-d436-410e-b0c8-de2b514f8e98"
+			const created = await command<{ sessionId: string; capabilities: { browserVersion: string } }>("/session", {
+				capabilities: {
+					alwaysMatch: {
+						browserName: "firefox",
+						"moz:firefoxOptions": {
+							binary: Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox",
+							args: ["-headless"],
+							prefs: {
+								"extensions.webextensions.uuids": JSON.stringify({
+									[manifest.browser_specific_settings.gecko.id]: uuid,
+								}),
 							},
 						},
 					},
-				})
-				session = created.sessionId
-				await command(`/session/${session}/moz/addon/install`, { path: directory, temporary: true })
-				navigate = (url) => command(`/session/${session}/url`, { url })
-				evaluate = <T>(expression: string) =>
-					command<T>(`/session/${session}/execute/sync`, { script: `return (${expression});`, args: [] })
-				extensionRoot = `moz-extension://${uuid}`
-				browserVersion = created.capabilities.browserVersion
-			} catch (error) {
-				await closeBrowser()
-				throw error
-			}
+				},
+			})
+			session = created.sessionId
+			await command(`/session/${session}/moz/addon/install`, { path: directory, temporary: true })
+			navigate = (url) => command(`/session/${session}/url`, { url })
+			evaluate = <T>(expression: string) =>
+				command<T>(`/session/${session}/execute/sync`, { script: `return (${expression});`, args: [] })
+			extensionRoot = `moz-extension://${uuid}`
+			browserVersion = created.capabilities.browserVersion
+		} catch (error) {
+			await closeBrowser()
+			throw error
 		}
 	}, timeoutMs)
 
@@ -252,13 +225,8 @@ describe("continuous reading", () => {
 	it(
 		"captures continuous web selection incrementally",
 		async () => {
-			if (firefox) {
-				await navigate(fixtureServerUrl)
-				web = await waitFor(() => evaluate<WebResult>(pageScript(webResult)), Boolean)
-			} else {
-				await page.goto(fixtureServerUrl)
-				web = await waitFor(() => page.evaluate<WebResult>(webResult), Boolean)
-			}
+			await navigate(fixtureServerUrl)
+			web = await waitFor(() => evaluate<WebResult>(pageScript(webResult)), Boolean)
 			expect(web.selectedChromePreserved).toBe(true)
 			expect(web.exactSelection).toBe(true)
 			expect(web.characters).toBeGreaterThan(0)
@@ -271,13 +239,8 @@ describe("continuous reading", () => {
 	it(
 		"enters continuous reading from the initial menu scope and Play selection",
 		async () => {
-			if (firefox) {
-				await navigate(`${extensionRoot}/voices.html`)
-				entry = await evaluate<EntryResult>(pageScript(checkContinuousEntry, new URL("entry", fixtureServerUrl).href))
-			} else {
-				await page.goto(`${extensionRoot}/voices.html`)
-				entry = await page.evaluate(checkContinuousEntry, new URL("entry", fixtureServerUrl).href)
-			}
+			await navigate(`${extensionRoot}/voices.html`)
+			entry = await evaluate<EntryResult>(pageScript(checkContinuousEntry, new URL("entry", fixtureServerUrl).href))
 			expect(entry).toEqual({ initialMenuScope: true, playSelectionScope: true, scopeTextPreserved: true })
 		},
 		timeoutMs,
@@ -287,27 +250,15 @@ describe("continuous reading", () => {
 		"reads continuous PDF text while later-page indexing is held",
 		async () => {
 			const pdfUrl = `${extensionRoot}/pdf.html?src=${encodeURIComponent(new URL("fixture.pdf", fixtureServerUrl).href)}&source=0&probeIndexing=1`
-			if (firefox) {
-				await evaluate(pageScript(preparePdfMapping))
-				await navigate(pdfUrl)
-				const ready = await waitFor(
-					() => evaluate<ReturnType<typeof pdfReady>>(pageScript(pdfReady)),
-					(state) => state.ready,
-				)
-				expect(ready.ready).toBe(true)
-				expect(ready.pages).toBeGreaterThan(0)
-				continuousPdf = await evaluate<PdfResult>(pageScript(checkContinuousPdf))
-			} else {
-				await page.evaluate(preparePdfMapping)
-				await page.goto(pdfUrl)
-				const ready = await waitFor(
-					() => page.evaluate(pdfReady),
-					(state) => state.ready,
-				)
-				expect(ready.ready).toBe(true)
-				expect(ready.pages).toBeGreaterThan(0)
-				continuousPdf = await page.evaluate(checkContinuousPdf)
-			}
+			await evaluate(pageScript(preparePdfMapping))
+			await navigate(pdfUrl)
+			const ready = await waitFor(
+				() => evaluate<ReturnType<typeof pdfReady>>(pageScript(pdfReady)),
+				(state) => state.ready,
+			)
+			expect(ready.ready).toBe(true)
+			expect(ready.pages).toBeGreaterThan(0)
+			continuousPdf = await evaluate<PdfResult>(pageScript(checkContinuousPdf))
 			expect(continuousPdf).toMatchObject({ staleExtractionRejected: true, pagesRead: 3 })
 			expect(continuousPdf.heldPages).toBeGreaterThan(0)
 			expect(continuousPdf.initialCaptureMs).toBeGreaterThanOrEqual(0)

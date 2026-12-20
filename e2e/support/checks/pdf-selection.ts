@@ -1,11 +1,11 @@
 import type { ReaderHost } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 
-import { pageScript } from "@@/tests/support/page-script.ts"
+import { pageScript } from "@@/tools/shared/page-script.ts"
 
 type ProbeWindow = Window & { browser?: typeof browser; chrome?: typeof browser }
 
-async function checkPdfSelectionInBrowser() {
+export async function checkPdfSelectionInBrowser() {
 	function element<T extends Element>(selector: string): T {
 		const node = document.querySelector<T>(selector)
 		if (!node) throw Error("Missing PDF fixture element: " + selector)

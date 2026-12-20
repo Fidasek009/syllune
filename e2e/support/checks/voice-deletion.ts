@@ -1,10 +1,10 @@
 import type { browser } from "wxt/browser"
 
 import { voiceStore } from "@/speech/voice-store.ts"
-import { pageScript } from "@@/tests/support/page-script.ts"
+import { pageScript } from "@@/tools/shared/page-script.ts"
 
 // Test copies only. Abort the real IndexedDB delete.
-async function abortVoiceDeletion(id: string, schema: typeof voiceStore) {
+async function abortVoiceDeletion([id, schema]: [string, typeof voiceStore]) {
 	const page = window as Window & { browser?: typeof browser; chrome?: typeof browser }
 	const api = page.browser ?? page.chrome
 	if (!api) throw new Error("Extension API is unavailable")
@@ -76,4 +76,5 @@ async function abortVoiceDeletion(id: string, schema: typeof voiceStore) {
 	}
 }
 
-export const checkAbortedVoiceDeletion = (id: string) => pageScript(abortVoiceDeletion, id, voiceStore)
+export const checkAbortedVoiceDeletion = (id: string) => pageScript(abortVoiceDeletion, [id, voiceStore])
+export const checkAbortedVoiceDeletionInBrowser = abortVoiceDeletion

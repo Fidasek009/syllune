@@ -1,8 +1,8 @@
 import type { browser as Browser } from "wxt/browser"
 
-import { pageScript } from "@@/tests/support/page-script.ts"
+import { pageScript } from "@@/tools/shared/page-script.ts"
 
-async function checkCleanCodePdfInBrowser() {
+export async function checkCleanCodePdfInBrowser() {
 	const readerHost = window.readAloudHost
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
 	if (!readerHost || !frame) throw Error("PDF reading host is unavailable")

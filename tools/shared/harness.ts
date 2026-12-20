@@ -25,24 +25,13 @@ export async function waitFor<T>(read: () => Promise<T>, accept: (value: T) => b
 	throw new Error(`Condition timed out: ${(JSON.stringify(value) ?? "undefined").slice(0, 600)}`)
 }
 
-export async function chromeExecutable(): Promise<string | undefined> {
-	if (Bun.env.BUN_CHROME_PATH) return Bun.env.BUN_CHROME_PATH
-	const candidates = await Array.fromAsync(
-		new Bun.Glob("chromium-*/chrome-linux*/chrome").scan({
-			cwd: `${Bun.env.HOME}/.cache/ms-playwright`,
-			absolute: true,
-		}),
-	)
-	return candidates.toSorted().at(-1)
-}
-
 export async function copyProbeExtension(browser: "chrome" | "firefox", destination: string) {
 	await rm(destination, { recursive: true, force: true })
 	await mkdir(destination, { recursive: true })
 	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
 	await cp(`${projectRoot}/.output/${browser}-mv3`, destination, { recursive: true })
 	const bundled = await Bun.build({
-		entrypoints: [projectRoot + "/tests/support/voice-fixtures.ts"],
+		entrypoints: [projectRoot + "/e2e/support/voice-fixtures.ts"],
 		outdir: destination,
 		naming: "voice-fixtures.js",
 		target: "browser",

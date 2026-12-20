@@ -1,9 +1,7 @@
-import type { BrowserContext, Page } from "playwright"
+import type { BrowserContext, Page } from "playwright-core"
 
 import { catalogVoices as voices } from "@/speech/catalog.ts"
 import { downloadBytes } from "@/speech/download.ts"
-import { copyProbeExtension, projectRoot } from "@@/tests/support/browser.ts"
-import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
 import {
 	currentPreview,
 	previewLicenseEvidence,
@@ -11,6 +9,8 @@ import {
 	previewText,
 	selectPreviewVoices,
 } from "@@/tools/previews/voice-preview-catalog.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
+import { copyProbeExtension, projectRoot } from "@@/tools/shared/harness.ts"
 
 type RenderedPreview = { audio: string; durationSeconds: number; sampleRate: number; peak: number }
 

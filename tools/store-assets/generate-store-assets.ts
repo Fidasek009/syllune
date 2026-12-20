@@ -1,8 +1,8 @@
-import type { BrowserContext, Page } from "playwright"
+import type { BrowserContext, Page } from "playwright-core"
 
 import { productName, productTagline } from "@/extension/brand"
-import { projectRoot, waitFor } from "@@/tests/support/browser.ts"
-import { extensionServiceWorkerId, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
+import { extensionServiceWorkerId, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
+import { projectRoot, waitFor } from "@@/tools/shared/harness.ts"
 
 import { captureStoreReading } from "./capture-store-reading"
 

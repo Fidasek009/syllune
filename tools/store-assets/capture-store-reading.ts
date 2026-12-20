@@ -1,9 +1,9 @@
-import type { Frame, Page } from "playwright"
+import type { Frame, Page } from "playwright-core"
 import type { browser } from "wxt/browser"
 
-import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tests/support/browser.ts"
-import { observePlayerAudio } from "@@/tests/support/checks/player-controls.ts"
-import { extensionServiceWorker, launchExtensionContext } from "@@/tests/support/extension-browser.ts"
+import { extensionServiceWorker, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
+import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
+import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
 import { rm } from "node:fs/promises"
 
 const passage =

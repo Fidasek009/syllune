@@ -5,6 +5,7 @@
 		"lib": ["ESNext", "DOM", "DOM.Iterable"]
 	},
 	"include": [
+		"playwright.config.ts",
 		"build/**/*.ts",
 		"e2e/**/*.ts",
 		"tests/**/*.ts",

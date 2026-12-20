@@ -1,6 +1,15 @@
-import { type BrowserContext, chromium, type Worker } from "playwright"
+import { type BrowserContext, chromium, type Worker } from "playwright-core"
 
-import { chromeExecutable } from "./browser.ts"
+export async function chromeExecutable(): Promise<string | undefined> {
+	if (Bun.env.BUN_CHROME_PATH) return Bun.env.BUN_CHROME_PATH
+	const candidates = await Array.fromAsync(
+		new Bun.Glob("chromium-*/chrome-linux*/chrome").scan({
+			cwd: `${Bun.env.HOME}/.cache/ms-playwright`,
+			absolute: true,
+		}),
+	)
+	return candidates.toSorted().at(-1)
+}
 
 export async function launchExtensionContext(
 	extensionDir: string,
