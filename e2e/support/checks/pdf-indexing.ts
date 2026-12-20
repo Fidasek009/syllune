@@ -1,8 +1,6 @@
 import type { IndexingWindow } from "@@/e2e/support/observe-pdf-indexing.ts"
 import type { browser } from "wxt/browser"
 
-import { pageScript } from "@@/tools/shared/page-script.ts"
-
 export async function checkIndexingInBrowser(mode: "missing" | "selection") {
 	const gate = (window as IndexingWindow).__pdfIndexingGate
 	if (!gate?.held) throw new Error("The PDF indexing fixture did not hold later pages")
@@ -80,5 +78,3 @@ export async function checkIndexingInBrowser(mode: "missing" | "selection") {
 		...(mode === "missing" ? { rejectedSelectionDoesNotAutostart: true } : undefined),
 	}
 }
-
-export const checkPdfIndexing = (mode: "missing" | "selection") => pageScript(checkIndexingInBrowser, mode)

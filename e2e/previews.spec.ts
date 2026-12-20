@@ -189,19 +189,26 @@ test.describe("voice previews in the packaged extension", () => {
 	test("shows Preview unavailable offline without browser exceptions", async ({ extensionContext, extensionPage }) => {
 		test.setTimeout(60_000)
 		await extensionContext.setOffline(true)
-		const cdp = await extensionContext.newCDPSession(extensionPage)
-		await cdp.send("Network.enable")
-		await cdp.send("Network.setCacheDisabled", { cacheDisabled: true })
-		const firstVoice = voices[0]
-		if (!firstVoice) throw new Error("No catalog previews are available to verify")
-		await extensionPage.click(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)
-		await extensionPage.waitForFunction(
-			() => document.querySelector("#status")?.textContent?.includes("Preview unavailable") ?? false,
-		)
-		await cdp.detach()
-		expect(exceptions, `Browser exceptions: ${exceptions.join("; ")}`).toEqual([])
-		console.log(
-			`Both packages exclude audio. No preview prefetch. All ${voices.length} catalog samples play; switching, stop, and offline recovery pass. No model requests. Network-change retries: ${retried.length} (${retried.join(", ")}).`,
-		)
+		try {
+			const cdp = await extensionContext.newCDPSession(extensionPage)
+			try {
+				await cdp.send("Network.enable")
+				await cdp.send("Network.setCacheDisabled", { cacheDisabled: true })
+				const firstVoice = voices[0]
+				if (!firstVoice) throw new Error("No catalog previews are available to verify")
+				await extensionPage.click(`[data-voice="${firstVoice.id}"] [data-action="preview"]`)
+				await extensionPage.waitForFunction(
+					() => document.querySelector("#status")?.textContent?.includes("Preview unavailable") ?? false,
+				)
+			} finally {
+				await cdp.detach()
+			}
+			expect(exceptions, `Browser exceptions: ${exceptions.join("; ")}`).toEqual([])
+			console.log(
+				`Both packages exclude audio. No preview prefetch. All ${voices.length} catalog samples play; switching, stop, and offline recovery pass. No model requests. Network-change retries: ${retried.length} (${retried.join(", ")}).`,
+			)
+		} finally {
+			await extensionContext.setOffline(false)
+		}
 	})
 })

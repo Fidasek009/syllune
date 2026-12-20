@@ -25,11 +25,15 @@ export async function waitFor<T>(read: () => Promise<T>, accept: (value: T) => b
 	throw new Error(`Condition timed out: ${(JSON.stringify(value) ?? "undefined").slice(0, 600)}`)
 }
 
-export async function copyProbeExtension(browser: "chrome" | "firefox", destination: string) {
+export async function copyExtension(browser: "chrome" | "firefox", destination: string) {
 	await rm(destination, { recursive: true, force: true })
 	await mkdir(destination, { recursive: true })
 	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
 	await cp(`${projectRoot}/.output/${browser}-mv3`, destination, { recursive: true })
+}
+
+export async function copyProbeExtension(browser: "chrome" | "firefox", destination: string) {
+	await copyExtension(browser, destination)
 	const bundled = await Bun.build({
 		entrypoints: [projectRoot + "/e2e/support/voice-fixtures.ts"],
 		outdir: destination,

@@ -152,9 +152,7 @@ function failPlayback() {
 }
 
 export const checkVolume = pageScript(verifyVolume)
-export const checkSpeedPanel = pageScript(verifySpeedPanel)
 export const checkSpeedFocus = pageScript(verifySpeedPanel, true)
-export const failNextPlayback = pageScript(failPlayback)
 // Chrome legs pass the raw functions to page.evaluate; Firefox uses the pageScript strings above.
 export const checkVolumeInBrowser = verifyVolume
 export const checkSpeedPanelInBrowser = verifySpeedPanel

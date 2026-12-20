@@ -1,7 +1,6 @@
 import catalog from "@/speech/voices.json"
+import { projectRoot } from "@@/tools/shared/harness.ts"
 import { mapConcurrent } from "@@/tools/shared/worker-pool.ts"
-
-const projectRoot = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
 
 // Fetch only pinned model cards, never models or audio. Record provenance without inferring a grant.
 function fields(text: string, name: string) {

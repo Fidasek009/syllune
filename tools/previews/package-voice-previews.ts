@@ -1,11 +1,10 @@
 import { productName } from "@/extension/brand.ts"
 import { voices } from "@/speech/catalog.ts"
 import { currentPreview, type PreviewRecord } from "@@/tools/previews/voice-preview-catalog.ts"
+import { projectRoot } from "@@/tools/shared/harness.ts"
 import { mapConcurrent } from "@@/tools/shared/worker-pool.ts"
 import { mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
-
-const projectRoot = Bun.fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/u, "")
 
 /** Recordings ship outside WXT's public directory. */
 export async function packageVoicePreviews(root = projectRoot) {

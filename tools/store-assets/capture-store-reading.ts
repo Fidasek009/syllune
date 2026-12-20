@@ -2,7 +2,7 @@ import type { Frame, Page } from "playwright-core"
 import type { browser } from "wxt/browser"
 
 import { extensionServiceWorker, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
-import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
+import { assert, copyExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
 import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
 import { rm } from "node:fs/promises"
 
@@ -91,7 +91,7 @@ function hasVisiblePlayback(value: unknown): boolean {
 
 export async function captureStoreReading(): Promise<void> {
 	const extension = `${projectRoot}/.cache/store-reading-${crypto.randomUUID()}`
-	await copyProbeExtension("chrome", extension)
+	await copyExtension("chrome", extension)
 	await observePlayerAudio(extension)
 	const manifest: unknown = await Bun.file(`${extension}/manifest.json`).json()
 	assert(

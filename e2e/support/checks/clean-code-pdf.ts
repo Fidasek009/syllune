@@ -1,7 +1,5 @@
 import type { browser as Browser } from "wxt/browser"
 
-import { pageScript } from "@@/tools/shared/page-script.ts"
-
 export async function checkCleanCodePdfInBrowser() {
 	const readerHost = window.readAloudHost
 	const frame = document.querySelector<HTMLIFrameElement>("iframe")
@@ -101,5 +99,4 @@ export async function checkCleanCodePdfInBrowser() {
 	}
 }
 
-export const checkCleanCodePdf = pageScript(checkCleanCodePdfInBrowser)
 export type CleanCodePdfResult = Awaited<ReturnType<typeof checkCleanCodePdfInBrowser>>

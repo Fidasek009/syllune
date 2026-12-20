@@ -1,5 +1,9 @@
 import { getVoice } from "@/speech/catalog.ts"
-import { chromeExecutable, extensionServiceWorkerId } from "@@/tools/shared/extension-browser.ts"
+import {
+	chromeExecutable,
+	chromeExtensionLaunchArgs,
+	extensionServiceWorkerId,
+} from "@@/tools/shared/extension-browser.ts"
 import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
 import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test"
@@ -41,16 +45,17 @@ function readerDocument() {
 
 // Serialized with pageScript; observes real Audio elements.
 function nativeEntryState() {
-	const probe = window as unknown as Window & { __probeAudio: { elements: Array<HTMLAudioElement> } }
+	const probe = window as unknown as Window & { __probeAudio?: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
 	if (error) throw new Error(error)
 	const status = document.querySelector("#status")?.textContent
 	if (status === "Press Play to start listening.") throw new Error("Native menu entry requires a second Play gesture")
+	// The audio probe is injected after this frame loads, so pollers see time 0 until it appears.
 	return {
 		status,
 		time: Math.max(
 			0,
-			...probe.__probeAudio.elements.filter((audio) => !audio.paused).map((audio) => audio.currentTime),
+			...(probe.__probeAudio?.elements ?? []).filter((audio) => !audio.paused).map((audio) => audio.currentTime),
 		),
 	}
 }
@@ -136,10 +141,7 @@ async function launchHeadedChrome(): Promise<string> {
 			"--remote-debugging-port=0",
 			"--no-first-run",
 			"--no-default-browser-check",
-			"--no-sandbox",
-			"--password-store=basic",
-			"--disable-extensions-except=" + headedExtension,
-			"--load-extension=" + headedExtension,
+			...chromeExtensionLaunchArgs(headedExtension),
 			"--window-size=1100,800",
 			"about:blank",
 		],
@@ -202,7 +204,7 @@ async function recordEvidence(browserVersion: string, time: number) {
 // The headed segment cannot reuse the headless page's profile, so it spawns its own
 // context and repeats the download there.
 test.use({
-	instrumentExtension: {
+	prepareExtensionDir: {
 		install: async (extension: string) => {
 			await observePlayerAudio(extension)
 			const manifest = await Bun.file(`${extension}/manifest.json`).json()
@@ -300,7 +302,8 @@ test.describe("native entry in Chrome", () => {
 		const frame = headedPage.frames().find((candidate) => candidate.url().includes("/player.html"))
 		assert(frame, "Player target is missing")
 		expect(frame.url()).toContain("/player.html")
-		// nativeEntryState throws until the probe is installed, so poll rather than assert on first read.
+		// nativeEntryState returns time 0 until the audio probe is installed, so poll. Probe errors and a
+		// "Press Play" status still throw and abort the poll.
 		const state = await waitFor(
 			() => frame.evaluate(nativeEntryState),
 			(x) => x.time > 0,

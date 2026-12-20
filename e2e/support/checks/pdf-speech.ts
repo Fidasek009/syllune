@@ -5,7 +5,6 @@ import { readingChunks } from "@/reading/chunks.ts"
 import { getVoice } from "@/speech/catalog.ts"
 import { instrumentModel } from "@/speech/instrument.ts"
 import { writeStoredVoice } from "@@/e2e/support/voice-fixtures.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
 import { browser } from "wxt/browser"
 
 type WorkerReply = {
@@ -129,5 +128,3 @@ export async function checkPdfSpeechInBrowser(base: string) {
 	}
 	return module.checkSpeech(selected, base)
 }
-
-export const pdfSpeechCheck = (base: string) => pageScript(checkPdfSpeechInBrowser, base)

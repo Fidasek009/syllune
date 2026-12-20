@@ -11,6 +11,16 @@ export async function chromeExecutable(): Promise<string | undefined> {
 	return candidates.toSorted().at(-1)
 }
 
+export function chromeExtensionLaunchArgs(extensionDir: string): Array<string> {
+	return [
+		`--disable-extensions-except=${extensionDir}`,
+		`--load-extension=${extensionDir}`,
+		// CI runners and this VM cannot run Chromium sandbox.
+		"--no-sandbox",
+		"--password-store=basic",
+	]
+}
+
 export async function launchExtensionContext(
 	extensionDir: string,
 	extraArgs: ReadonlyArray<string> = [],
@@ -19,13 +29,7 @@ export async function launchExtensionContext(
 	const bundled = chromium.executablePath()
 	const executablePath = (await Bun.file(bundled).exists()) ? bundled : await chromeExecutable()
 	const options: { executablePath?: string; viewport?: { width: number; height: number }; args: Array<string> } = {
-		args: [
-			...extraArgs,
-			`--disable-extensions-except=${extensionDir}`,
-			`--load-extension=${extensionDir}`,
-			// Disposable fixture profile; this VM cannot launch Chromium's OS sandbox.
-			"--no-sandbox",
-		],
+		args: [...extraArgs, ...chromeExtensionLaunchArgs(extensionDir)],
 	}
 	if (executablePath !== undefined) options.executablePath = executablePath
 	if (viewport !== undefined) options.viewport = viewport
