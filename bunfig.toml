@@ -12,7 +12,6 @@ bun = true
 shell = "bun"
 
 [test]
-preload = ["./build/prepare-runtime.preload.ts"]
 # Bun 1.5 also matches ".spec." filenames, so Playwright suites under e2e/ are ignored here and run only through playwright.config.ts.
 pathIgnorePatterns = ["**/.output/**", "**/dist/**", "**/vendor/**", "**/results/**", "**/*.spec.ts"]
 
@@ -244,6 +243,7 @@ files = [
 	"tools/shared/observe-player-audio.ts",
 	"e2e/support/checks/clean-code-pdf.ts",
 	"e2e/support/checks/continuous-entry.ts",
+	"e2e/support/checks/continuous-fixture.ts",
 	"e2e/support/checks/continuous-pdf.ts",
 	"e2e/support/continuous-web.ts",
 	"e2e/support/checks/pdf-indexing.ts",
@@ -254,7 +254,6 @@ files = [
 	"e2e/support/observe-context-menu.ts",
 	"e2e/support/observe-pdf-indexing.ts",
 	"e2e/support/pdf-page.ts",
-	"e2e/previews.spec.ts",
 	"e2e/**/*.spec.ts",
 	"e2e/**/*.test.ts",
 	"e2e/fixtures.ts",

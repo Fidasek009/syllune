@@ -38,13 +38,13 @@ A passing run verifies the supplied license and source materials. It does not pr
 
 ## Browser checks
 
-Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, shared checks: `e2e/support/checks/`, shared harness: `tools/shared/`). On a fresh machine, install Chromium once with `bunx playwright install chromium`. An existing build under `~/.cache/ms-playwright/` also works; `tools/shared/extension-browser.ts` finds it through its `chromeExecutable` fallback.
+Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, shared checks: `e2e/support/checks/`, shared harness: `tools/shared/`). On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`. An existing build under `~/.cache/ms-playwright/` also works; `tools/shared/extension-browser.ts` finds it through its `chromeExecutable` fallback.
 
 ```sh
 bun run test:e2e
 ```
 
-CI runs the same command. Do not run Playwright directly through `bunx`; the shared harness uses Bun globals and needs the Bun runtime that `bun run` provides.
+CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The shared harness uses Bun globals and needs the Bun runtime that `bun run` provides.
 
 Firefox legs are `bun:test` suites in `e2e/*.firefox.test.ts`:
 
@@ -52,7 +52,7 @@ Firefox legs are `bun:test` suites in `e2e/*.firefox.test.ts`:
 bun run test:e2e:firefox
 ```
 
-They need geckodriver, a display, and working audio output, plus a prior build. Run them by hand only; they do not run in CI.
+They need geckodriver and the Firefox binary, plus a prior build; they run headless, and a working audio sink is not proven. Run them by hand only; they do not run in CI.
 
 - `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again. On Linux, `bun tools/with-test-audio.ts <command>` provides a PulseAudio test sink for local runs. It installs no system service, is never part of the extension, and stops with an error if the fixture under `.cache/test-audio/` was not provisioned.
 - `e2e/previews.spec.ts` streams catalog previews only after Listen is pressed, and checks that no preview request happens before then.

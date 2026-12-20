@@ -7,32 +7,32 @@ import { join } from "node:path"
 
 export { expect } from "@playwright/test"
 
-export type InstrumentExtension = (extensionDir: string) => Promise<void>
+export type PrepareExtensionDir = (extensionDir: string) => Promise<void>
 
 export type ExtensionWorkerFixtures = {
 	extensionContext: BrowserContext
 	extensionPage: Page
 	extensionId: string
 	browserVersion: string
-	instrumentExtension: { install?: InstrumentExtension }
+	prepareExtensionDir: { install?: PrepareExtensionDir }
 }
 
 // Worker-scoped: tests in a file share voice downloads and player state, so one copied
 // extension and context serve the file. Playwright excludes bare functions from option
-// types, so the install hook is object-wrapped.
+// types, so the prepareExtensionDir install hook is object-wrapped.
 export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
-	instrumentExtension: [
+	prepareExtensionDir: [
 		async ({}, use) => {
 			await use({})
 		},
 		{ scope: "worker", option: true },
 	],
 	extensionContext: [
-		async ({ instrumentExtension }, use) => {
+		async ({ prepareExtensionDir }, use) => {
 			const extensionDir = await mkdtemp(join(tmpdir(), "syllune-e2e-extension-"))
 			try {
 				await copyProbeExtension("chrome", extensionDir)
-				await instrumentExtension.install?.(extensionDir)
+				await prepareExtensionDir.install?.(extensionDir)
 				const context = await launchExtensionContext(extensionDir)
 				try {
 					await use(context)

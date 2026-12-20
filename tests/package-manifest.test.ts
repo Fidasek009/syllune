@@ -158,6 +158,36 @@ test("package validation rejects a corrupt ZIP archive", async () => {
 	}
 })
 
+test("package validation rejects a corrupt CRC on an entry it never reads", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "read-aloud-package-test-"))
+	const manifest = JSON.stringify({ manifest_version: 3, version: "0.0.0" })
+	const zip = join(directory, ".output/read-aloud-0.0.0-chrome.zip")
+	const license = "runtime/licenses/read-aloud-MIT.txt"
+	const inventory = "runtime/espeak-ng-data/data-index.json"
+	try {
+		await Bun.write(join(directory, ".output/chrome-mv3/manifest.json"), manifest)
+		const licenseText = await Bun.file(join(import.meta.dirname, "..", "LICENSE")).text()
+		await writeZip(zip, {
+			"manifest.json": manifest,
+			[inventory]: "{}",
+			"notices.html": `<a href="${license}">MIT</a>`,
+			[license]: licenseText,
+		})
+		await expect(validatePackage(directory, "chrome", "0.0.0", "")).resolves.toBeUndefined()
+		// The validator never reads the inventory payload, but Bun Archive.files() rejects a corrupt entry CRC.
+		const bytes = new Uint8Array(await Bun.file(zip).arrayBuffer())
+		const name = new TextEncoder().encode(inventory)
+		let at = bytes.length - name.length
+		while (at > 0 && !name.every((byte, index) => bytes[at + index] === byte)) at--
+		expect(at).toBeGreaterThan(30)
+		bytes[at - 30] = ((bytes[at - 30] ?? 0) + 1) % 256
+		await Bun.write(zip, bytes)
+		await expect(validatePackage(directory, "chrome", "0.0.0", "")).rejects.toThrow()
+	} finally {
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
 test("firefox reviewer sources archive rejects missing, private and preview files", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "read-aloud-package-test-"))
 	const firefoxId = "syllune@example.invalid"
@@ -208,6 +238,7 @@ test("firefox reviewer sources archive rejects missing, private and preview file
 
 const root = join(import.meta.dirname, "..")
 const builtVersion = buildVersion()
+const targetBrowser = process.env.TARGET_BROWSER
 
 async function built(browser: Browser): Promise<boolean> {
 	return (
@@ -216,11 +247,12 @@ async function built(browser: Browser): Promise<boolean> {
 	)
 }
 
-test.if(await built("chrome"))("built chrome package is valid", async () => {
+// In the CI package job TARGET_BROWSER names the browser this leg built, so that test runs and fails when its output is missing instead of skipping.
+test.if(targetBrowser === "chrome" || (await built("chrome")))("built chrome package is valid", async () => {
 	await expect(validatePackage(root, "chrome", builtVersion, "")).resolves.toBeUndefined()
 })
 
-test.if(await built("firefox"))("built firefox package is valid", async () => {
+test.if(targetBrowser === "firefox" || (await built("firefox")))("built firefox package is valid", async () => {
 	await expect(
 		validatePackage(root, "firefox", builtVersion, process.env.FIREFOX_EXTENSION_ID ?? ""),
 	).resolves.toBeUndefined()
