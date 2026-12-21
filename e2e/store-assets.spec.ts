@@ -5,7 +5,7 @@ import { productName, productTagline } from "@/extension/brand.ts"
 import { ok as assert } from "node:assert/strict"
 import { resolve } from "node:path"
 
-import { expect, test } from "./fixtures.ts"
+import { expect, highlightedText, test } from "./fixtures.ts"
 import { observePlayerAudio } from "./observe-player-audio.ts"
 
 const projectRoot = resolve(import.meta.dir, "..")
@@ -50,12 +50,6 @@ function downloadState(voice: string): boolean {
 	const error = card?.querySelector(".download-status.error")?.textContent
 	if (error) throw new Error(error)
 	return !!card?.querySelector(".danger")
-}
-
-function highlightedText() {
-	return [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
-		.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
-		.join("")
 }
 
 type PlaybackState = {

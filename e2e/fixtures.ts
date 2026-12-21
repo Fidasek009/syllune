@@ -7,11 +7,14 @@ export { expect } from "@playwright/test"
 
 const projectRoot = resolve(import.meta.dir, "..")
 
-async function copyProbeExtension(destination: string) {
+export async function copyProbeExtension(destination: string) {
+	const buildDir = `${projectRoot}/.output/chrome-mv3`
+	if (!(await Bun.file(`${buildDir}/manifest.json`).exists()))
+		throw new Error(`Missing extension build directory ${buildDir}; run bun run build first`)
 	await rm(destination, { recursive: true, force: true })
 	await mkdir(destination, { recursive: true })
 	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
-	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
+	await cp(buildDir, destination, { recursive: true })
 	const bundled = await Bun.build({
 		entrypoints: [projectRoot + "/e2e/voice-fixtures.page.ts"],
 		outdir: destination,
@@ -20,6 +23,28 @@ async function copyProbeExtension(destination: string) {
 		format: "esm",
 	})
 	if (!bundled.success) throw new AggregateError(bundled.logs, "Voice fixture helpers failed to bundle")
+}
+
+/** Self-contained for page.evaluate; no closure captures. */
+export function highlightedText() {
+	return [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
+		.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
+		.join("")
+}
+
+export async function workerBrowserVersion(context: BrowserContext): Promise<string> {
+	const version = context.browser()?.version()
+	if (version) return version
+	const existingPage = context.pages()[0]
+	const page = existingPage ?? (await context.newPage())
+	const cdp = await context.newCDPSession(page)
+	try {
+		const { product } = await cdp.send("Browser.getVersion")
+		return product.split("/")[1] ?? product
+	} finally {
+		await cdp.detach()
+		if (!existingPage) await page.close().catch(() => {})
+	}
 }
 
 export type PrepareExtensionDir = (extensionDir: string) => Promise<void>
@@ -48,6 +73,7 @@ export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 			try {
 				await copyProbeExtension(extensionDir)
 				await prepareExtensionDir.install?.(extensionDir)
+				// Headless by default: the headed native-entry segment spawns its own browser (it needs the PID for xdotool).
 				const context = await chromium.launchPersistentContext("", {
 					channel: "chromium",
 					args: [
@@ -87,16 +113,9 @@ export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 		},
 		{ scope: "worker" },
 	],
-	// context.browser() can be null; the user-agent parse is the fallback.
 	browserVersion: [
-		async ({ extensionContext, extensionPage }, use) => {
-			const version = extensionContext.browser()?.version()
-			if (version) {
-				await use(version)
-				return
-			}
-			const userAgent = await extensionPage.evaluate(() => navigator.userAgent)
-			await use(/Chrome\/([\d.]+)/u.exec(userAgent)?.[1] ?? userAgent)
+		async ({ extensionContext }, use) => {
+			await use(await workerBrowserVersion(extensionContext))
 		},
 		{ scope: "worker" },
 	],

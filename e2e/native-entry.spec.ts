@@ -2,10 +2,9 @@ import { getVoice } from "@/speech/catalog.ts"
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test"
 import { $ } from "bun"
 import { ok as assert } from "node:assert/strict"
-import { cp, mkdir, rm } from "node:fs/promises"
 import { resolve } from "node:path"
 
-import { expect, test } from "./fixtures.ts"
+import { copyProbeExtension, expect, test, workerBrowserVersion } from "./fixtures.ts"
 import { observePlayerAudio } from "./observe-player-audio.ts"
 
 function selectionPoint() {
@@ -57,21 +56,6 @@ function nativeEntryState() {
 }
 
 const projectRoot = resolve(import.meta.dir, "..")
-
-async function copyProbeExtension(destination: string) {
-	await rm(destination, { recursive: true, force: true })
-	await mkdir(destination, { recursive: true })
-	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
-	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
-	const bundled = await Bun.build({
-		entrypoints: [projectRoot + "/e2e/voice-fixtures.page.ts"],
-		outdir: destination,
-		naming: "voice-fixtures.js",
-		target: "browser",
-		format: "esm",
-	})
-	if (!bundled.success) throw new AggregateError(bundled.logs, "Voice fixture helpers failed to bundle")
-}
 
 const xdo = Bun.env.XDOTOOL ?? "xdotool"
 
@@ -213,7 +197,7 @@ async function recordEvidence(browserVersion: string, time: number) {
 			uncaughtPlayerScriptErrors: 0,
 		},
 		limitations:
-			"Linux VM and virtual audio sink; not physical listening-quality, Windows or target-device latency acceptance.",
+			"Linux VM; local runs need a working or virtual audio sink (no fixture provisions one); not physical listening-quality, Windows or target-device latency acceptance.",
 	}
 	await Bun.write(
 		`${projectRoot}/.cache/evidence/native-entry-chrome-${voice.id}.json`,
@@ -304,7 +288,7 @@ test.describe("native entry in Chrome", () => {
 	test("auto-plays the exact selection in Chrome and records evidence", async () => {
 		test.skip(headedUnavailable !== "", headedUnavailable)
 		test.setTimeout(300_000)
-		if (!headedPage || !headedBrowser) throw new Error("Headed Chrome page is missing")
+		if (!headedPage || !headedBrowser || !headedContext) throw new Error("Headed Chrome page is missing")
 		const headed = headedPage
 		await expect
 			.poll(
@@ -336,11 +320,9 @@ test.describe("native entry in Chrome", () => {
 			.toBeGreaterThan(0)
 		if (!state) throw new Error("Native audio clock did not advance")
 		const source = await frame.evaluate(readerDocument)
-		assert(source.text === fixtureData.text, "Native reader escaped the selected text")
 		expect(source.text).toBe(fixtureData.text)
-		assert(headedScriptErrors.length === 0, "Uncaught player exceptions: " + JSON.stringify(headedScriptErrors))
 		expect(headedScriptErrors).toEqual([])
-		await recordEvidence(headedBrowser.version(), state.time)
+		await recordEvidence(await workerBrowserVersion(headedContext), state.time)
 		console.log("PASS native Chrome automatic playback and exact selection", fixtureData.voice.id)
 	})
 

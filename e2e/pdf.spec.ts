@@ -12,14 +12,14 @@ import type { ReaderHost } from "@/reading/host.ts"
 //   PDF_SOURCE_PATH          Path appended to the local fixture server origin instead of the default name.
 //
 // Missing build output, audio bundle prerequisites, or benchmark fixtures fail in beforeAll; nothing is skipped.
-import type { BrowserContext, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 import type { browser } from "wxt/browser"
 
 import { getVoice } from "@/speech/catalog.ts"
 import { $ } from "bun"
 import { resolve } from "node:path"
 
-import { expect, test } from "./fixtures.ts"
+import { expect, test, workerBrowserVersion } from "./fixtures.ts"
 import { observeContextMenu } from "./observe-context-menu.ts"
 import { type IndexingWindow, observePdfIndexing } from "./observe-pdf-indexing.ts"
 import { observePlayerAudio } from "./observe-player-audio.ts"
@@ -192,15 +192,6 @@ function clickPdfLocalRecoveryButton() {
 	Array.from(document.querySelectorAll<HTMLButtonElement>("#status button"))
 		.find((button) => button.textContent === "Choose PDF" || button.textContent === "Choose PDF instead")
 		?.click()
-}
-
-async function browserVersion(context: BrowserContext, target: Page) {
-	const cdp = await context.newCDPSession(target)
-	try {
-		return await cdp.send("Browser.getVersion")
-	} finally {
-		await cdp.detach()
-	}
 }
 
 async function runIndexingScenario(currentPage: Page, scenario: "missing" | "selection") {
@@ -1024,6 +1015,7 @@ test.describe("PDF probe", () => {
 			if (text.includes("chrome-extension://")) extensionExceptions.push(text)
 		})
 		if (!accessOnly && Bun.env.PDF_SKIP_ACCESS_CHECK !== "1") {
+			// Fresh process: the access-only pass needs a context launched without the host grant this run installs; a granted context would mask the permission prompt.
 			const child = Bun.spawn(["bun", "--bun", "run", "playwright", "test", "e2e/pdf.spec.ts"], {
 				env: { ...(Bun.env as Record<string, string | undefined>), PDF_CHECK_ACCESS_ONLY: "1" },
 				stdout: "inherit",
@@ -1127,8 +1119,6 @@ test.describe("PDF probe", () => {
 			if (!ready.player || ready.status) throw new Error(ready.status || "The PDF player did not open")
 			articleReadyMs = performance.now() - started
 			console.log("PDF article ready:", JSON.stringify({ articleReadyMs }))
-			expect(ready.player).toBe(true)
-			expect(ready.status).toBe("")
 		})
 
 		test("Clean Code benchmark PDF text, page count, and highlight mapping", async ({ extensionPage }) => {
@@ -1228,7 +1218,7 @@ test.describe("PDF probe", () => {
 					"Checks missing-permission recovery, privileged fetch without CORS, rendering, text mapping, and the installed context-menu handler's close/reopen path with Tab.url omitted. Uses a test-only origin grant; native menu UI, activeTab grant, permission dialog, and speech are not covered."
 			const record = {
 				recordedAt: new Date().toISOString(),
-				browser: await browserVersion(extensionContext, extensionPage),
+				browser: await workerBrowserVersion(extensionContext),
 				pdfSha256,
 				...result,
 				permissionRecovery,

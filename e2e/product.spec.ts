@@ -10,7 +10,7 @@ import { ok as assert } from "node:assert/strict"
 import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
 
-import { expect, test } from "./fixtures.ts"
+import { expect, highlightedText, test } from "./fixtures.ts"
 import { observeContextMenu } from "./observe-context-menu.ts"
 import { observePlayerAudio, type ProbeWindow } from "./observe-player-audio.ts"
 
@@ -51,12 +51,6 @@ function selectAllChildren(selector: string) {
 	const selection = window.getSelection()
 	if (!element || !selection) throw new Error("Source selection fixture is unavailable")
 	selection.selectAllChildren(element)
-}
-
-function highlightedText() {
-	return [...(CSS.highlights?.get("read-aloud-current-word") ?? [])]
-		.map((range) => (range instanceof Range ? (range.cloneContents().textContent ?? "") : ""))
-		.join("")
 }
 
 function visibilityState() {
@@ -530,10 +524,6 @@ function failPlayback() {
 	selected.click()
 }
 
-const checkVolumeInBrowser = verifyVolume
-const checkSpeedPanelInBrowser = verifySpeedPanel
-const failNextPlaybackInBrowser = failPlayback
-
 async function verifyLiveSpeed() {
 	const observation = (window as ProbeWindow).__probeAudio
 	const audio = observation.elements.find((element) => !element.paused)
@@ -564,8 +554,6 @@ async function verifyLiveSpeed() {
 		throw new Error("Speed change interrupted playback")
 	return { playbackRate: audio.playbackRate, preservesPitch: audio.preservesPitch }
 }
-const checkLiveSpeedInBrowser = verifyLiveSpeed
-
 // Test copies only. Abort the real IndexedDB delete.
 async function abortVoiceDeletion([id, schema]: [string, typeof voiceStore]) {
 	const page = window as Window & { browser?: typeof browser; chrome?: typeof browser }
@@ -638,8 +626,6 @@ async function abortVoiceDeletion([id, schema]: [string, typeof voiceStore]) {
 		api.storage.onChanged.removeListener(changed)
 	}
 }
-
-const checkAbortedVoiceDeletionInBrowser = abortVoiceDeletion
 
 function playerState() {
 	const play = document.querySelector<HTMLButtonElement>("#play")
@@ -727,7 +713,7 @@ test.describe("chrome product probe", () => {
 	}
 
 	const failAndCheckRetry = async () => {
-		await playerFrame().evaluate(failNextPlaybackInBrowser)
+		await playerFrame().evaluate(failPlayback)
 		let failed: Awaited<ReturnType<typeof playerState>> | undefined
 		await expect
 			.poll(
@@ -1009,8 +995,7 @@ test.describe("chrome product probe", () => {
 			console.log("Highlight diagnostics:", await frame.evaluate(highlightDiagnostics), contexts)
 			for (const executionContext of contexts.filter((candidate) => !candidate.auxData?.isDefault)) {
 				try {
-					// CDP retained: evaluating in a non-default (isolated-world) execution
-					// context by id has no Playwright API.
+					// CDP Runtime.evaluate needs an expression string and has no Playwright equivalent for a non-default context id.
 					const evaluated = await sourceCdp.send("Runtime.evaluate", {
 						expression: "Array.from(CSS.highlights.keys())",
 						contextId: executionContext.id,
@@ -1030,10 +1015,7 @@ test.describe("chrome product probe", () => {
 	test("aborted and stale voice deletion retain the voice and reading", async () => {
 		test.setTimeout(probeTimeout)
 		const frame = playerFrame()
-		await voicesPage.evaluate(checkAbortedVoiceDeletionInBrowser, ["en_US-ljspeech-medium", voiceStore] as [
-			string,
-			typeof voiceStore,
-		])
+		await voicesPage.evaluate(abortVoiceDeletion, ["en_US-ljspeech-medium", voiceStore] as [string, typeof voiceStore])
 		await frame.waitForFunction(readingWithVoice, "en_US-ljspeech-medium", { timeout: 30_000 })
 		assert(
 			await frame.evaluate(readingWithVoice, "en_US-ljspeech-medium"),
@@ -1055,7 +1037,7 @@ test.describe("chrome product probe", () => {
 	test("volume panel dismisses on Escape and outside click; speed changes live", async () => {
 		test.setTimeout(probeTimeout)
 		const frame = playerFrame()
-		const volume = await frame.evaluate(checkVolumeInBrowser)
+		const volume = await frame.evaluate(verifyVolume)
 		console.log("Volume controls:", JSON.stringify(volume))
 		await sourcePage.screenshot({ path: `${root}/.cache/product-probe/volume-open.png` })
 		await sourcePage.keyboard.press("Escape")
@@ -1074,8 +1056,8 @@ test.describe("chrome product probe", () => {
 			})
 			.toBe(true)
 		await frame.evaluate(restoreVolume)
-		console.log("Speed panel:", JSON.stringify(await frame.evaluate(checkSpeedPanelInBrowser, true)))
-		liveSpeed = await frame.evaluate(checkLiveSpeedInBrowser)
+		console.log("Speed panel:", JSON.stringify(await frame.evaluate(verifySpeedPanel, true)))
+		liveSpeed = await frame.evaluate(verifyLiveSpeed)
 		console.log("Live speed:", JSON.stringify(liveSpeed))
 	})
 
@@ -1138,10 +1120,7 @@ test.describe("chrome product probe", () => {
 		recoveredScope = await recoverSelectionAfterFailure("#warm-selection", async () => {
 			await sourcePage.setViewportSize({ width: 360, height: 600 })
 			await frame.waitForFunction(narrowBarFitsViewport, undefined, { timeout: 30_000 })
-			console.log(
-				"Narrow error-state speed panel:",
-				JSON.stringify(await frame.evaluate(checkSpeedPanelInBrowser, false)),
-			)
+			console.log("Narrow error-state speed panel:", JSON.stringify(await frame.evaluate(verifySpeedPanel, false)))
 			await sourcePage.setViewportSize({ width: 1280, height: 720 })
 		})
 		selectedText = recoveredScope.text

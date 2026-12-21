@@ -74,7 +74,13 @@ function checkContinuousWeb() {
 	assert(breaks.selected.text.length <= readingPartCharacters, "Layout breaks exceeded the portion budget")
 	const afterBreaks = breaks.next ? captureContinuation(breaks.next) : undefined
 	assert(afterBreaks?.document.text.endsWith("End."), "Continuation lost text after layout breaks")
-	return { initialCaptureMs, characters: result.length, parts, selectedChromePreserved: true, exactSelection: true }
+	return {
+		initialCaptureMs,
+		characters: result.length,
+		parts,
+		selectedChromePreserved: chrome.selected.text === "Hello\nBody text follows.",
+		exactSelection: bounded.selected.text === "Reading continues",
+	}
 }
 
 try {
