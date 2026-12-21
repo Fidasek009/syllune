@@ -38,26 +38,18 @@ A passing run verifies the supplied license and source materials. It does not pr
 
 ## Browser checks
 
-Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, shared checks: `e2e/support/checks/`, shared support: `e2e/support/` including `poll.ts`, `page-script.ts`, `observe-player-audio.ts`, and `firefox-driver.ts`). On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`; `e2e/fixtures.ts` launches it with `channel: "chromium"` and has no `chromeExecutable` fallback.
+Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, top-level helpers: `e2e/observe-context-menu.ts`, `e2e/observe-pdf-indexing.ts`, `e2e/observe-player-audio.ts`, `e2e/page-script.ts`, `e2e/pdf-speech.ts`, plus the Bun.build entrypoint fixtures `e2e/continuous-web.ts`, `e2e/render-voice-preview.ts`, and `e2e/voice-fixtures.ts`). Check functions live in the spec files that use them. On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`; `e2e/fixtures.ts` launches it with `channel: "chromium"` and has no `chromeExecutable` fallback.
 
 ```sh
 bun run test:e2e
 ```
 
-CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The support helpers use Bun globals and need the Bun runtime that `bun run` provides.
+CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The e2e helpers use Bun globals and need the Bun runtime that `bun run` provides.
 
-Firefox legs are `bun:test` suites in `e2e/*.firefox.test.ts`:
-
-```sh
-bun run test:e2e:firefox
-```
-
-They need geckodriver and the Firefox binary, plus a prior build; they run headless, and a working audio sink is not proven. Run them by hand only; they do not run in CI.
-
-- `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again. On Linux, `bun e2e/support/with-test-audio.ts <command>` provides a PulseAudio test sink for local runs. It installs no system service, is never part of the extension, and stops with an error if the fixture under `.cache/test-audio/` was not provisioned.
+- `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again.
 - `e2e/previews.spec.ts` streams catalog previews only after Listen is pressed, and checks that no preview request happens before then.
 - `e2e/pdf.spec.ts` shows that PDFs render and the extension maps PDF text; it does not cover full speech acceptance. It defines the cached thesis path and `PDF_SOURCE_URL`; flags such as `PDF_CHECK_SPEECH` and `PDF_LOCAL` keep their names. [Engineering benchmarks](docs/engineering.md#pdf-benchmarks) state the limits of this evidence. The test does not click the native permission dialog. In a normal browser, the new PDF tab may ask for access to the PDF's site. That is optional site access, not an all-sites grant at installation.
-- `e2e/continuous.spec.ts` checks continuous selections in Chrome without downloading voices or using a cached thesis. The Firefox version is `e2e/continuous.firefox.test.ts`, run through `bun run test:e2e:firefox`. It checks the installed web menu and player transport, extraction of oversized web pages, PDF selection before later pages are indexed, replacement, and word highlighting. It uses simulated menu events and a generated three-page PDF. It does not measure synthesis, audible continuity, native menu activation, or latency on a target device.
+- `e2e/continuous.spec.ts` checks continuous selections in Chrome without downloading voices or using a cached thesis. It checks the installed web menu and player transport, extraction of oversized web pages, PDF selection before later pages are indexed, replacement, and word highlighting. It uses simulated menu events and a generated three-page PDF. It does not measure synthesis, audible continuity, native menu activation, or latency on a target device.
 
 ## Voice management
 
