@@ -1,13 +1,10 @@
 import { getVoice } from "@/speech/catalog.ts"
-import {
-	chromeExecutable,
-	chromeExtensionLaunchArgs,
-	extensionServiceWorkerId,
-} from "@@/tools/shared/extension-browser.ts"
-import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
+import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test"
 import { $ } from "bun"
+import { ok as assert } from "node:assert/strict"
+import { cp, mkdir, rm } from "node:fs/promises"
+import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
@@ -60,6 +57,23 @@ function nativeEntryState() {
 	}
 }
 
+const projectRoot = resolve(import.meta.dir, "..")
+
+async function copyProbeExtension(destination: string) {
+	await rm(destination, { recursive: true, force: true })
+	await mkdir(destination, { recursive: true })
+	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
+	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
+	const bundled = await Bun.build({
+		entrypoints: [projectRoot + "/e2e/support/voice-fixtures.ts"],
+		outdir: destination,
+		naming: "voice-fixtures.js",
+		target: "browser",
+		format: "esm",
+	})
+	if (!bundled.success) throw new AggregateError(bundled.logs, "Voice fixture helpers failed to bundle")
+}
+
 const xdo = Bun.env.XDOTOOL ?? "xdotool"
 
 function nativeEntryChromeData() {
@@ -87,7 +101,7 @@ let headedUnavailable = ""
 const fixtureScriptErrors: Array<string> = []
 
 // Manual spawn is retained because xdotool needs the spawned PID (search --pid /
-// windowfocus) and launchExtensionContext exposes neither a spawned PID nor a
+// windowfocus) and the persistent-context fixture exposes neither a spawned PID nor a
 // headless:false option. DevToolsActivePort polling + connectOverCDP binds that PID
 // to the Playwright browser.
 let headedBrowser: Browser | undefined
@@ -122,13 +136,13 @@ async function downloadVoice(page: Page, pageExtensionId: string, voiceId: strin
 }
 
 async function launchHeadedChrome(): Promise<string> {
-	const executable = await chromeExecutable()
-	if (!executable)
+	const executable = Bun.env.BUN_CHROME_PATH ?? chromium.executablePath()
+	if (!(await Bun.file(executable).exists()))
 		throw new Error(
 			"Chrome executable is unavailable; native-entry Chrome e2e requires Chromium (BUN_CHROME_PATH or a Playwright build), a display, xdotool and audio",
 		)
 	headedExtension = `${projectRoot}/.cache/native-entry/chrome-${crypto.randomUUID()}`
-	await copyProbeExtension("chrome", headedExtension)
+	await copyProbeExtension(headedExtension)
 	await observePlayerAudio(headedExtension)
 	headedManifest = await Bun.file(`${headedExtension}/manifest.json`).json()
 	assert(!headedManifest.host_permissions?.length, "Native entry must use activeTab without a fixture origin grant")
@@ -141,7 +155,10 @@ async function launchHeadedChrome(): Promise<string> {
 			"--remote-debugging-port=0",
 			"--no-first-run",
 			"--no-default-browser-check",
-			...chromeExtensionLaunchArgs(headedExtension),
+			`--disable-extensions-except=${headedExtension}`,
+			`--load-extension=${headedExtension}`,
+			"--no-sandbox",
+			"--password-store=basic",
 			"--window-size=1100,800",
 			"about:blank",
 		],
@@ -150,15 +167,18 @@ async function launchHeadedChrome(): Promise<string> {
 	headedProc = proc
 	headedPid = proc.pid
 	headedLog = new Response(proc.stderr).text()
-	const connection = await waitFor(
-		async () => {
-			if (proc.exitCode !== null) throw Error(await headedLog)
-			const f = Bun.file(headedProfile + "/DevToolsActivePort")
-			return (await f.exists()) ? await f.text() : ""
-		},
-		Boolean,
-		20,
-	)
+	let connection = ""
+	await expect
+		.poll(
+			async () => {
+				if (proc.exitCode !== null) throw Error(await headedLog)
+				const f = Bun.file(headedProfile + "/DevToolsActivePort")
+				connection = (await f.exists()) ? await f.text() : ""
+				return connection
+			},
+			{ timeout: 20_000 },
+		)
+		.toBeTruthy()
 	const [port] = connection.trim().split("\n")
 	assert(port, "Chrome remote debugging port is missing")
 	headedBrowser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 30_000 })
@@ -169,7 +189,8 @@ async function launchHeadedChrome(): Promise<string> {
 	headedPage.setDefaultTimeout(30_000)
 	headedPage.on("pageerror", (error) => headedScriptErrors.push(error.stack ?? String(error)))
 	visibleWindows = async () => (await $`${xdo} search --onlyvisible --pid ${proc.pid}`.text()).trim().split("\n")
-	return await extensionServiceWorkerId(headedContext)
+	const [serviceWorker] = headedContext.serviceWorkers()
+	return new URL((serviceWorker ?? (await headedContext.waitForEvent("serviceworker"))).url()).host
 }
 
 async function recordEvidence(browserVersion: string, time: number) {
@@ -218,8 +239,8 @@ test.describe.configure({ mode: "serial" })
 test.describe("native entry in Chrome", () => {
 	test.beforeAll(async ({ extensionPage }) => {
 		test.setTimeout(300_000)
-		const executable = await chromeExecutable()
-		if (!executable)
+		const executable = Bun.env.BUN_CHROME_PATH ?? chromium.executablePath()
+		if (!(await Bun.file(executable).exists()))
 			headedUnavailable =
 				"Chrome executable is unavailable; native-entry Chrome headed segment requires Chromium (BUN_CHROME_PATH or a Playwright build), a display, xdotool and audio"
 		else if (!Bun.env.DISPLAY)
@@ -303,12 +324,18 @@ test.describe("native entry in Chrome", () => {
 		assert(frame, "Player target is missing")
 		expect(frame.url()).toContain("/player.html")
 		// nativeEntryState returns time 0 until the audio probe is installed, so poll. Probe errors and a
-		// "Press Play" status still throw and abort the poll.
-		const state = await waitFor(
-			() => frame.evaluate(nativeEntryState),
-			(x) => x.time > 0,
-			180,
-		)
+		// "Press Play" status throw inside the poll and surface when it times out.
+		let state: Awaited<ReturnType<typeof nativeEntryState>> | undefined
+		await expect
+			.poll(
+				async () => {
+					state = await frame.evaluate(nativeEntryState)
+					return state.time
+				},
+				{ timeout: 180_000 },
+			)
+			.toBeGreaterThan(0)
+		if (!state) throw new Error("Native audio clock did not advance")
 		const source = await frame.evaluate(readerDocument)
 		assert(source.text === fixtureData.text, "Native reader escaped the selected text")
 		expect(source.text).toBe(fixtureData.text)

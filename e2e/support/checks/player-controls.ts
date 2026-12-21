@@ -1,6 +1,6 @@
-import type { ProbeWindow } from "@@/tools/shared/observe-player-audio.ts"
+import type { ProbeWindow } from "@@/e2e/support/observe-player-audio.ts"
 
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
 
 // Requires active playback; drivers check keyboard dismissal.
 async function verifyVolume() {

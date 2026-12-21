@@ -1,4 +1,4 @@
-import { buildVersion } from "@@/tools/release/release-version"
+import { buildVersion } from "@@/build/release-version"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"

@@ -9,16 +9,18 @@ import {
 	webResult,
 } from "@@/e2e/support/checks/continuous-fixture.ts"
 import { checkContinuousPdf } from "@@/e2e/support/checks/continuous-pdf.ts"
+import { copyProbeExtension, startFirefoxDriver } from "@@/e2e/support/firefox-driver.ts"
 import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
 import { observePdfIndexing } from "@@/e2e/support/observe-pdf-indexing.ts"
-import { copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
-import { $ } from "bun"
+import { pageScript } from "@@/e2e/support/page-script.ts"
+import { waitFor } from "@@/e2e/support/poll.ts"
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { resolve } from "node:path"
 
 type Navigate = (url: string) => Promise<unknown>
 type Evaluate = <T>(expression: string) => Promise<T>
 
+const projectRoot = resolve(import.meta.dir, "..")
 const browser = "firefox"
 const timeoutMs = 120_000
 
@@ -80,79 +82,21 @@ describe("continuous reading", () => {
 		manifest.host_permissions = ["http://127.0.0.1/*"]
 		await Bun.write(`${directory}/manifest.json`, JSON.stringify(manifest))
 
-		const profiles = `${directory}/profiles`
-		await $`mkdir -p ${profiles}`.quiet()
-		const driver = Bun.spawn(
-			[
-				Bun.env.GECKODRIVER ?? "/snap/bin/geckodriver",
-				"--port",
-				"0",
-				"--profile-root",
-				profiles,
-				"--allow-system-access",
-			],
-			{
-				stdout: "pipe",
-				stderr: "pipe",
-			},
-		)
-		let log = "",
-			endpoint = "",
-			session = ""
-		const consume = async (stream: ReadableStream<Uint8Array>) => {
-			for await (const chunk of stream) log += new TextDecoder().decode(chunk)
-		}
-		const readers = [consume(driver.stdout), consume(driver.stderr)]
-		async function command<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
-			const response = await fetch(endpoint + path, {
-				method,
-				headers: { "Content-Type": "application/json" },
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-				signal: AbortSignal.timeout(30_000),
-			})
-			const result = (await response.json()) as { value: T }
-			if (!response.ok) throw new Error(`WebDriver ${response.status}: ${JSON.stringify(result.value)}`)
-			return result.value
-		}
+		const uuid = "eec065b1-d436-410e-b0c8-de2b514f8e98"
+		const firefoxDriver = await startFirefoxDriver({
+			extensionDir: directory,
+			extensionId: manifest.browser_specific_settings.gecko.id,
+			extensionUuid: uuid,
+			commandTimeoutMs: 30_000,
+			startupTimeoutSeconds: 60,
+		})
 		closeBrowser = async () => {
-			if (session) await command(`/session/${session}`, undefined, "DELETE").catch(() => {})
-			driver.kill()
-			await Promise.all(readers)
+			await firefoxDriver.close()
 		}
-		try {
-			endpoint = await waitFor(async () => {
-				if (driver.exitCode !== null) throw new Error(log)
-				const match = log.match(/Listening on (127\.0\.0\.1:\d+)/u)
-				return match ? `http://${match[1]}` : ""
-			}, Boolean)
-			const uuid = "eec065b1-d436-410e-b0c8-de2b514f8e98"
-			const created = await command<{ sessionId: string; capabilities: { browserVersion: string } }>("/session", {
-				capabilities: {
-					alwaysMatch: {
-						browserName: "firefox",
-						"moz:firefoxOptions": {
-							binary: Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox",
-							args: ["-headless"],
-							prefs: {
-								"extensions.webextensions.uuids": JSON.stringify({
-									[manifest.browser_specific_settings.gecko.id]: uuid,
-								}),
-							},
-						},
-					},
-				},
-			})
-			session = created.sessionId
-			await command(`/session/${session}/moz/addon/install`, { path: directory, temporary: true })
-			navigate = (url) => command(`/session/${session}/url`, { url })
-			evaluate = <T>(expression: string) =>
-				command<T>(`/session/${session}/execute/sync`, { script: `return (${expression});`, args: [] })
-			extensionRoot = `moz-extension://${uuid}`
-			browserVersion = created.capabilities.browserVersion
-		} catch (error) {
-			await closeBrowser()
-			throw error
-		}
+		navigate = firefoxDriver.navigate
+		evaluate = <T>(expression: string) => firefoxDriver.script<T>(expression)
+		extensionRoot = `moz-extension://${uuid}`
+		browserVersion = firefoxDriver.browserVersion
 	}, timeoutMs)
 
 	afterAll(async () => {

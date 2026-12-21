@@ -1,7 +1,7 @@
 import type { browser } from "wxt/browser"
 
 import { voiceStore } from "@/speech/voice-store.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
 
 // Test copies only. Abort the real IndexedDB delete.
 async function abortVoiceDeletion([id, schema]: [string, typeof voiceStore]) {

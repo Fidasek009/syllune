@@ -1,9 +1,10 @@
 import type { browser } from "wxt/browser"
 
 import { playbackCopy } from "@/playback/copy.ts"
-import { assert, waitFor } from "@@/tools/shared/harness.ts"
+import { ok as assert } from "node:assert/strict"
 
 import { failNextPlaybackInBrowser } from "./checks/player-controls.ts"
+import { waitFor } from "./poll.ts"
 
 // Drivers receive typed page functions. Chrome passes them to page.evaluate;
 // Firefox serializes them through pageScript.

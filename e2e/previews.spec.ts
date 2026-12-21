@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test"
 
 import { voices as catalog } from "@/speech/catalog.ts"
-import { projectRoot } from "@@/tools/shared/harness.ts"
+import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
 const voices = catalog.filter((voice) => voice.previewUrl)
 
-const root = projectRoot
+const root = resolve(import.meta.dir, "..")
 const requests: Array<string> = []
 const networkFailures: Array<{ url: string | undefined; errorText: string }> = []
 const retried: Array<string> = []

@@ -21,6 +21,7 @@ import { checkPdfSelectionInBrowser } from "@@/e2e/support/checks/pdf-selection.
 import { checkPdfSpeechInBrowser } from "@@/e2e/support/checks/pdf-speech.ts"
 import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
 import { observePdfIndexing } from "@@/e2e/support/observe-pdf-indexing.ts"
+import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
 import {
 	inspectDistantPdf,
 	inspectPdf,
@@ -28,9 +29,8 @@ import {
 	type PdfReaderState,
 	pdfReaderState,
 } from "@@/e2e/support/pdf-page.ts"
-import { projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
 import { $ } from "bun"
+import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
@@ -39,7 +39,7 @@ const accessOnly = Bun.env.PDF_CHECK_ACCESS_ONLY === "1"
 const speechCheck = Bun.env.PDF_CHECK_SPEECH === "1" && !accessOnly
 const bookBenchmark = Bun.env.PDF_CHECK_SPEECH !== "1" && Bun.env.PDF_BENCHMARK !== "thesis"
 const permissionRecovery = "Verified separately without a host grant"
-const root = projectRoot
+const root = resolve(import.meta.dir, "..")
 
 test.use({
 	prepareExtensionDir: {
@@ -114,8 +114,6 @@ let selection: unknown
 let speech: unknown
 const indexingChecks: Array<unknown> = []
 const extensionExceptions: Array<string> = []
-
-const waitForPdf = <T>(read: () => Promise<T>, accept: (value: T) => boolean) => waitFor(read, accept, 90)
 
 const pdfWait = { timeout: 90_000 }
 
@@ -220,10 +218,15 @@ async function runIndexingScenario(currentPage: Page, scenario: "missing" | "sel
 	await currentPage.goto(`${readerUrl}&probeIndexing=${scenario}`)
 	await currentPage.bringToFront()
 	await currentPage.evaluate(() => window.scrollTo(0, 0))
-	await waitForPdf(
-		() => currentPage.evaluate(readPdfIndexingState),
-		(value) => value.held > 0 && value.spans > 0,
-	)
+	await expect
+		.poll(
+			async () => {
+				const value = await currentPage.evaluate(readPdfIndexingState)
+				return value.held > 0 && value.spans > 0
+			},
+			{ timeout: 90_000 },
+		)
+		.toBe(true)
 	const check = await currentPage.evaluate(checkIndexingInBrowser, scenario)
 	console.log("PDF indexing scenario passed:", scenario)
 	return check
@@ -290,7 +293,7 @@ test.describe("PDF probe", () => {
 			await extensionPage.goto(`chrome-extension://${extensionId}/voices.html`)
 			const createdSource = await extensionPage.evaluate(createPdfSource, source)
 			sourceTab = createdSource
-			await waitForPdf(() => extensionPage.evaluate(pdfSourceReady, createdSource), Boolean)
+			await expect.poll(() => extensionPage.evaluate(pdfSourceReady, createdSource), { timeout: 90_000 }).toBe(true)
 			await extensionPage.evaluate(mapPdfSource, sourceTab)
 			readerUrl += `&source=${sourceTab}`
 		}
@@ -339,7 +342,17 @@ test.describe("PDF probe", () => {
 	} else {
 		test("PDF player opens for the benchmark article", async ({ extensionPage }) => {
 			test.setTimeout(suiteTimeout)
-			const ready = await waitForPdf(() => extensionPage.evaluate<PdfReaderState>(pdfReaderState), pdfReaderReady)
+			let ready: PdfReaderState | undefined
+			await expect
+				.poll(
+					async () => {
+						ready = await extensionPage.evaluate<PdfReaderState>(pdfReaderState)
+						return pdfReaderReady(ready)
+					},
+					{ timeout: 90_000 },
+				)
+				.toBe(true)
+			if (!ready) throw new Error("The PDF player did not open")
 			if (!ready.player || ready.status) throw new Error(ready.status || "The PDF player did not open")
 			articleReadyMs = performance.now() - started
 			console.log("PDF article ready:", JSON.stringify({ articleReadyMs }))
@@ -479,10 +492,16 @@ test.describe("PDF probe", () => {
 				`chrome-extension://${extensionId}/pdf.html?src=${encodeURIComponent(Bun.pathToFileURL(pdfPath).href)}`,
 			)
 			if (Bun.env.PDF_DIRECT_LOCAL !== "1") {
-				const recovery = await waitForPdf(
-					() => extensionPage.evaluate(pdfLocalRecovery),
-					(value) => value !== "",
-				)
+				let recovery: ReturnType<typeof pdfLocalRecovery> | undefined
+				await expect
+					.poll(
+						async () => {
+							recovery = await extensionPage.evaluate(pdfLocalRecovery)
+							return recovery !== ""
+						},
+						{ timeout: 90_000 },
+					)
+					.toBe(true)
 				if (recovery === "choose") {
 					// "Choose PDF" clicks the hidden input, so Playwright intercepts its file chooser.
 					const chooser = extensionPage.waitForEvent("filechooser")

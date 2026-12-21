@@ -5,22 +5,25 @@ import { voices } from "@/speech/catalog.ts"
 import { checkPdfSelection } from "@@/e2e/support/checks/pdf-selection.ts"
 import { checkLiveSpeed, checkSpeedFocus, checkVolume } from "@@/e2e/support/checks/player-controls.ts"
 import { checkAbortedVoiceDeletion } from "@@/e2e/support/checks/voice-deletion.ts"
+import { copyProbeExtension, type FirefoxDriver, startFirefoxDriver } from "@@/e2e/support/firefox-driver.ts"
 import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
+import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
+import { pageScript, readHighlightedText } from "@@/e2e/support/page-script.ts"
 import { inspectPdf, pdfReaderReady, type PdfReaderState, readPdfReaderState } from "@@/e2e/support/pdf-page.ts"
+import { waitFor } from "@@/e2e/support/poll.ts"
 import {
 	recoverSelectionAfterFailure,
 	recoverSelectionFromMenu,
 	type RecoveryDriver,
 	verifySelectionContinuation,
 } from "@@/e2e/support/reader-scenarios.ts"
-import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
-import { pageScript, readHighlightedText } from "@@/tools/shared/page-script.ts"
-import { $ } from "bun"
 import { afterAll, beforeAll, describe, it } from "bun:test"
+import { ok as assert } from "node:assert/strict"
+import { resolve } from "node:path"
 
 // Real downloads, audio and PDF loads exceed Playwright's default timeout.
 const probeTimeout = 600_000
+const projectRoot = resolve(import.meta.dir, "..")
 
 async function requireBuild(browserName: "chrome" | "firefox") {
 	const build = `${projectRoot}/.output/${browserName}-mv3/manifest.json`
@@ -138,25 +141,11 @@ describe("firefox product probe", () => {
 	const out = `${root}/.cache/product-probe/firefox`
 	const cachedPdf = Bun.env.PDF_CACHED === "1" ? Bun.file(`${root}/.cache/benchmarks/muni-thesis.pdf`) : undefined
 
-	function spawnGeckodriver() {
-		return Bun.spawn(
-			[
-				Bun.env.GECKODRIVER ?? "/snap/bin/geckodriver",
-				"--port",
-				"0",
-				"--profile-root",
-				`${root}/.cache/product-probe/profiles`,
-				"--allow-system-access",
-			],
-			{ stdin: "ignore", stdout: "pipe", stderr: "pipe" },
-		)
-	}
-
-	let driver!: ReturnType<typeof spawnGeckodriver>
-	let readers: Array<Promise<void>> = []
-	let driverLog = ""
-	let endpoint = ""
+	let driver!: FirefoxDriver
 	let session = ""
+	let command!: FirefoxDriver["command"]
+	let run!: FirefoxDriver["run"]
+	let script!: FirefoxDriver["script"]
 	let server!: ReturnType<typeof Bun.serve>
 	let manifest: any
 	let pdfSource = ""
@@ -181,28 +170,6 @@ describe("firefox product probe", () => {
 		pdf: false,
 	}
 
-	const consume = async (stream: ReadableStream<Uint8Array>) => {
-		const decoder = new TextDecoder()
-		for await (const chunk of stream) driverLog += decoder.decode(chunk, { stream: true })
-	}
-	// WebDriver returns JSON with no static shape. Callers pass T when they read fields, and the default stays any.
-	async function command<T = any>(path: string, body?: unknown, method = "POST"): Promise<T> {
-		const response = await fetch(`${endpoint}${path}`, {
-			method,
-			headers: { "Content-Type": "application/json" },
-			...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(180_000),
-		})
-		const result = (await response.json()) as { value: T }
-		if (!response.ok) throw new Error(`WebDriver ${response.status}: ${JSON.stringify(result.value).slice(0, 1000)}`)
-		return result.value
-	}
-	const run = <T = any>(path: string, body?: unknown) => command<T>(`/session/${session}${path}`, body)
-	const script = <T = any>(expression: string, args: Array<unknown> = []): Promise<T> =>
-		run("/execute/sync", {
-			script: `return (${expression});`,
-			args,
-		})
 	const inVoicesWindow: Evaluate = async (expression) => {
 		await run("/window", { handle: voicesHandle })
 		return script(expression)
@@ -239,7 +206,6 @@ describe("firefox product probe", () => {
 			)
 				throw new Error("Provision the pinned original MUNI thesis before using PDF_CACHED=1")
 			await copyProbeExtension("firefox", out)
-			await $`mkdir -p ${root + "/.cache/product-probe/profiles"}`.quiet()
 			await observePlayerAudio(out)
 			await observeContextMenu(out)
 			manifest = await Bun.file(`${out}/manifest.json`).json()
@@ -260,76 +226,31 @@ describe("firefox product probe", () => {
 				},
 			})
 			pdfSource = cachedPdf ? new URL("thesis.pdf", server.url).href : "https://is.muni.cz/th/wdhgd/bc.pdf"
-			driver = spawnGeckodriver()
-			readers = [consume(driver.stdout), consume(driver.stderr)]
-
-			endpoint = await waitFor(
-				async () => {
-					if (driver.exitCode !== null) throw new Error(driverLog.slice(-1000))
-					const match = driverLog.match(/Listening on (127\.0\.0\.1:\d+)/)
-					return match ? `http://${match[1]}` : ""
+			driver = await startFirefoxDriver({
+				extensionDir: out,
+				extensionId: manifest.browser_specific_settings.gecko.id,
+				extensionUuid: uuid,
+				extraPrefs: {
+					// This preference enables OS key injection for the test only. It does not set media eligibility.
+					"media.mediacontrol.testingevents.enabled": true,
 				},
-				Boolean,
-				30,
-			)
-			created = await command<{ sessionId: string; capabilities: { browserVersion: string } }>("/session", {
-				capabilities: {
-					alwaysMatch: {
-						browserName: "firefox",
-						"moz:firefoxOptions": {
-							binary: Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox",
-							args: ["-headless"],
-							prefs: {
-								// This preference enables OS key injection for the test only. It does not set media eligibility.
-								"media.mediacontrol.testingevents.enabled": true,
-								"extensions.webextensions.uuids": JSON.stringify({
-									[manifest.browser_specific_settings.gecko.id]: uuid,
-								}),
-							},
-						},
-					},
-				},
+				commandTimeoutMs: 180_000,
+				errorLimit: 1000,
+				timeouts: { script: 150_000, pageLoad: 30_000 },
 			})
-			session = created.sessionId
-			await run("/timeouts", { script: 150_000, pageLoad: 30_000 })
-			await run("/moz/addon/install", { path: out, temporary: true })
-			await waitFor(
-				async () => {
-					for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
-						await run("/window", { handle })
-						if (
-							(await command<string>(`/session/${session}/url`, undefined, "GET")) ===
-							`moz-extension://${uuid}/voices.html`
-						) {
-							voicesHandle = handle
-							return true
-						}
-					}
-					return false
-				},
-				Boolean,
-				15,
-			)
+			command = driver.command
+			run = driver.run
+			script = driver.script
+			session = driver.sessionId
+			created = { sessionId: driver.sessionId, capabilities: { browserVersion: driver.browserVersion } }
+			voicesHandle = await driver.waitForWindow((url) => url === `moz-extension://${uuid}/voices.html`, 15)
 			await waitFor(
 				() => script<number>("document.querySelectorAll('section').length"),
 				(value) => value === voices.length,
 			)
 			await script("browser.storage.local.set({voice:'cs_CZ-jirka-medium#999'})")
 			tab = await script<{ id: number }>(`browser.tabs.create({url:${JSON.stringify(server.url.href)},active:true})`)
-			await waitFor(
-				async () => {
-					for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
-						await run("/window", { handle })
-						if ((await command<string>(`/session/${session}/url`, undefined, "GET")).startsWith(server.url.href)) {
-							sourceHandle = handle
-							return true
-						}
-					}
-					return false
-				},
-				Boolean,
-				15,
-			)
+			sourceHandle = await driver.waitForWindow((url) => url.startsWith(server.url.href), 15)
 			await waitFor(
 				() => script("document.readyState"),
 				(value) => value === "complete",
@@ -369,13 +290,8 @@ describe("firefox product probe", () => {
 	afterAll(
 		async () => {
 			if (driver) {
-				// The session may already be gone. Cleanup must still run, so a failed delete stays silent here.
-				if (session) await command(`/session/${session}`, undefined, "DELETE").catch(() => {})
-				driver.kill()
-				await driver.exited
-				await Promise.all(readers)
-				await Bun.write(`${root}/.cache/product-probe/geckodriver.log`, driverLog)
-				await $`rm -rf ${root + "/.cache/product-probe/profiles"}`.quiet()
+				await driver.close()
+				await Bun.write(`${root}/.cache/product-probe/geckodriver.log`, driver.log())
 			}
 			if (server) await server.stop(true)
 		},
@@ -709,22 +625,7 @@ describe("firefox product probe", () => {
 			await script(
 				`browser.tabs.create({url:browser.runtime.getURL('/pdf.html')+'?src='+encodeURIComponent(${JSON.stringify(pdfSource)}),active:true})`,
 			)
-			await waitFor(
-				async () => {
-					for (const handle of await command<Array<string>>(`/session/${session}/window/handles`, undefined, "GET")) {
-						await run("/window", { handle })
-						if (
-							(await command<string>(`/session/${session}/url`, undefined, "GET")).startsWith(
-								`moz-extension://${uuid}/pdf.html`,
-							)
-						)
-							return true
-					}
-					return false
-				},
-				Boolean,
-				20,
-			)
+			await driver.waitForWindow((url) => url.startsWith(`moz-extension://${uuid}/pdf.html`), 20)
 			const pdfStatus = await waitFor(() => script<PdfReaderState>(readPdfReaderState), pdfReaderReady, 90)
 			assert(pdfStatus.player && !pdfStatus.status, `Firefox PDF fetch failed: ${pdfStatus.status}`)
 			pdfResult = await script<{ pages: number; characters: number; highlighted: string }>(

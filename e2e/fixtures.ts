@@ -1,11 +1,26 @@
-import { extensionServiceWorkerId, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
-import { copyProbeExtension } from "@@/tools/shared/harness.ts"
-import { type BrowserContext, type Page, test as baseTest } from "@playwright/test"
-import { mkdtemp, rm } from "node:fs/promises"
+import { type BrowserContext, chromium, type Page, test as baseTest } from "@playwright/test"
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 export { expect } from "@playwright/test"
+
+const projectRoot = resolve(import.meta.dir, "..")
+
+async function copyProbeExtension(destination: string) {
+	await rm(destination, { recursive: true, force: true })
+	await mkdir(destination, { recursive: true })
+	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
+	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
+	const bundled = await Bun.build({
+		entrypoints: [projectRoot + "/e2e/support/voice-fixtures.ts"],
+		outdir: destination,
+		naming: "voice-fixtures.js",
+		target: "browser",
+		format: "esm",
+	})
+	if (!bundled.success) throw new AggregateError(bundled.logs, "Voice fixture helpers failed to bundle")
+}
 
 export type PrepareExtensionDir = (extensionDir: string) => Promise<void>
 
@@ -31,9 +46,18 @@ export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 		async ({ prepareExtensionDir }, use) => {
 			const extensionDir = await mkdtemp(join(tmpdir(), "syllune-e2e-extension-"))
 			try {
-				await copyProbeExtension("chrome", extensionDir)
+				await copyProbeExtension(extensionDir)
 				await prepareExtensionDir.install?.(extensionDir)
-				const context = await launchExtensionContext(extensionDir)
+				const context = await chromium.launchPersistentContext("", {
+					channel: "chromium",
+					args: [
+						`--disable-extensions-except=${extensionDir}`,
+						`--load-extension=${extensionDir}`,
+						// CI runners and this VM cannot run Chromium sandbox.
+						"--no-sandbox",
+						"--password-store=basic",
+					],
+				})
 				try {
 					await use(context)
 				} finally {
@@ -58,7 +82,8 @@ export const test = baseTest.extend<{}, ExtensionWorkerFixtures>({
 	],
 	extensionId: [
 		async ({ extensionContext }, use) => {
-			await use(await extensionServiceWorkerId(extensionContext))
+			const [serviceWorker] = extensionContext.serviceWorkers()
+			await use(new URL((serviceWorker ?? (await extensionContext.waitForEvent("serviceworker"))).url()).host)
 		},
 		{ scope: "worker" },
 	],

@@ -1,7 +1,7 @@
 import type { ReaderHost } from "@/reading/host.ts"
 import type { browser } from "wxt/browser"
 
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
 
 type ProbeWindow = Window & { browser?: typeof browser; chrome?: typeof browser }
 

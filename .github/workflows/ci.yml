@@ -30,7 +30,7 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - name: Validate Firefox listing and license metadata
-        run: bun tools/publish/firefox-metadata.ts
+        run: bun release/firefox-metadata.ts
       - uses: reviewdog/action-actionlint@d45c560fb3782db3d1dfa463ee1922f9ece3efa5 # v1.85.3
         with:
           reporter: github-check
@@ -66,7 +66,9 @@ jobs:
         run: bun test tests/package-manifest.test.ts
       - name: Rebuild reviewer sources and compare every packaged file
         if: matrix.browser == 'firefox'
-        run: bun tools/release/check-source-rebuild.ts
+        env:
+          TARGET_BROWSER: firefox
+        run: bun test tests/source-rebuild.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: extension-${{ matrix.browser }}
@@ -88,7 +90,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: package.json
-      - run: bun run package:store
+      - shell: bash
+        run: |
+          version="$(bun build/release-version.ts --print)"
+          mkdir -p .output
+          zip -r ".output/read-aloud-$version-store-assets.zip" store assets/brand public/icons PRIVACY.md LICENSE NOTICE.md SOURCE_CODE_REVIEW.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: extension-store-assets

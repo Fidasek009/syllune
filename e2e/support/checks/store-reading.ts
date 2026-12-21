@@ -1,10 +1,8 @@
-import type { Frame, Page } from "playwright-core"
+import type { Frame, Page } from "@playwright/test"
 import type { browser } from "wxt/browser"
 
-import { extensionServiceWorker, launchExtensionContext } from "@@/tools/shared/extension-browser.ts"
-import { assert, copyExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
-import { rm } from "node:fs/promises"
+import { waitFor } from "@@/e2e/support/poll.ts"
+import { ok as assert } from "node:assert/strict"
 
 const passage =
 	"The train leaves the city behind. Beyond the window, the houses give way to fields and a narrow river. A reader folds the corner of a page, puts the book down and watches the water. There is time to finish the chapter before the next station."
@@ -89,39 +87,30 @@ function hasVisiblePlayback(value: unknown): boolean {
 	)
 }
 
-export async function captureStoreReading(): Promise<void> {
-	const extension = `${projectRoot}/.cache/store-reading-${crypto.randomUUID()}`
-	await copyExtension("chrome", extension)
-	await observePlayerAudio(extension)
-	const manifest: unknown = await Bun.file(`${extension}/manifest.json`).json()
-	assert(
-		manifest && typeof manifest === "object" && "manifest_version" in manifest && manifest.manifest_version === 3,
-		"Invalid capture manifest",
-	)
-	await Bun.write(
-		`${extension}/manifest.json`,
-		JSON.stringify({ ...manifest, host_permissions: ["http://127.0.0.1/*"] }),
-	)
+// The spec's extension context (via prepareExtensionDir) installs the audio probe
+// and the localhost host grant; this helper only drives the fixture page.
+export async function captureStoreReading(page: Page, extensionId: string, outputPath: string): Promise<void> {
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch: () => new Response(article, { headers: { "Content-Type": "text/html;charset=utf-8" } }),
 	})
-	const context = await launchExtensionContext(extension, [], { width: 1280, height: 800 })
 	try {
-		const serviceWorker = await extensionServiceWorker(context)
-		const id = new URL(serviceWorker.url()).host
-		const page: Page = await context.newPage()
+		const context = page.context()
+		const serviceWorker =
+			context.serviceWorkers().find((worker) => new URL(worker.url()).host === extensionId) ??
+			(await context.waitForEvent("serviceworker"))
 		page.setDefaultTimeout(120_000)
 		page.setDefaultNavigationTimeout(60_000)
+		await page.setViewportSize({ width: 1280, height: 800 })
 		const voice = "en_US-ljspeech-medium"
-		await page.goto(`chrome-extension://${id}/voices.html`)
+		await page.goto(`chrome-extension://${extensionId}/voices.html`)
 		await page.emulateMedia({ colorScheme: "light" })
 		await waitFor(
 			() => page.evaluate((name: string) => !!document.querySelector(`[data-voice="${name}"] .primary`), voice),
 			Boolean,
 		)
-		await page.click(`[data-voice="${voice}"] .primary`)
+		await page.locator(`[data-voice="${voice}"] .primary`).click()
 		console.log(`Store reading capture: downloading ${voice} through the product control.`)
 		await waitFor(() => page.evaluate(downloadState, voice), Boolean, 180)
 		console.log("Store reading capture: voice installed; starting the selected demo passage.")
@@ -130,7 +119,8 @@ export async function captureStoreReading(): Promise<void> {
 		await page.emulateMedia({ colorScheme: "light" })
 		await serviceWorker.evaluate(startSelection, { url: server.url.href, voice })
 		const player: Frame | undefined = await waitFor(
-			async () => page.frames().find((frame) => frame.url().startsWith(`chrome-extension://${id}/player.html`)),
+			async () =>
+				page.frames().find((frame) => frame.url().startsWith(`chrome-extension://${extensionId}/player.html`)),
 			Boolean,
 			20,
 		)
@@ -142,7 +132,7 @@ export async function captureStoreReading(): Promise<void> {
 			const shouldClick =
 				!state.playDisabled &&
 				((action === "play" && state.playLabel === "Play") || (action === "pause" && state.playLabel === "Pause"))
-			if (shouldClick) await player.click("#play")
+			if (shouldClick) await player.locator("#play").click()
 			return state
 		}
 		console.log("Store reading capture: waiting for the local audio clock.")
@@ -153,13 +143,11 @@ export async function captureStoreReading(): Promise<void> {
 		)
 		assert(hasVisiblePlayback(await advancePlayer("pause")), "The demo did not play real audio in a visible tab")
 		assert(await page.evaluate(highlightedText), "The paused demo has no word highlight")
-		await Bun.write(`${projectRoot}/store/assets/reading-selection.png`, await page.screenshot())
+		await page.screenshot({ path: outputPath })
 		console.log(
 			"Captured real local speech and highlighting on an original demo article; scripted entry with a localhost-only test grant.",
 		)
 	} finally {
-		await context.close()
 		await server.stop(true)
-		await rm(extension, { recursive: true, force: true })
 	}
 }

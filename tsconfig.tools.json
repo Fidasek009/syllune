@@ -9,7 +9,7 @@
 		"build/**/*.ts",
 		"e2e/**/*.ts",
 		"tests/**/*.ts",
-		"tools/**/*.ts",
+		"release/**/*.ts",
 		".wxt/types/paths.d.ts",
 		"src/reading/bridge.ts"
 	],

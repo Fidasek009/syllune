@@ -1,9 +1,20 @@
 import { getVoice } from "@/speech/catalog.ts"
-import { assert, copyProbeExtension, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import {
+	copyProbeExtension,
+	firefoxBinaryPath,
+	type FirefoxDriver,
+	geckodriverPath,
+	startFirefoxDriver,
+} from "@@/e2e/support/firefox-driver.ts"
+import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
+import { waitFor } from "@@/e2e/support/poll.ts"
 import { $ } from "bun"
 import { afterAll, beforeAll, describe, expect, it } from "bun:test"
+import { ok as assert } from "node:assert/strict"
+import { resolve } from "node:path"
+
+const projectRoot = resolve(import.meta.dir, "..")
 
 function selectFixtureText() {
 	const selection = window.getSelection()
@@ -100,104 +111,42 @@ function nativeEntryState() {
 describe("native entry in Firefox", () => {
 	let fixture!: Awaited<ReturnType<typeof nativeEntryFixture>>
 	const uuid = crypto.randomUUID()
-	let driver: ReturnType<typeof Bun.spawn> | undefined
-	let log = "",
-		endpoint = "",
-		session = "",
-		browserVersion = ""
-	let readers: Promise<Array<void>> = Promise.resolve([])
-	async function consume(s: ReadableStream<Uint8Array>) {
-		for await (const c of s) log += new TextDecoder().decode(c)
-	}
-	// WebDriver replies are untyped JSON.
-	async function command(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<any> {
-		const r = await fetch(endpoint + path, {
-			method,
-			headers: { "Content-Type": "application/json" },
-			...(body === undefined ? undefined : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(240_000),
-		})
-		const x: any = await r.json()
-		if (!r.ok || x.value?.error) throw Error(JSON.stringify(x))
-		return x.value
-	}
-	const run = (path: string, body?: unknown, method?: string) => command("/session/" + session + path, body, method)
-	const script = (s: string, args: Array<unknown> = []) => run("/execute/sync", { script: s, args })
-	const evaluate = <T>(expression: string) => script(`return (${expression})`) as Promise<T>
+	let driver: FirefoxDriver | undefined
+	let browserVersion = ""
+	let run!: FirefoxDriver["run"]
+	let script!: FirefoxDriver["execute"]
+	let evaluate!: <T>(expression: string) => Promise<T>
 	async function element(selector: string) {
 		return run("/element", { using: "css selector", value: selector })
 	}
 
 	beforeAll(async () => {
-		const driverPath = Bun.env.GECKODRIVER ?? "/snap/bin/geckodriver"
+		const driverPath = geckodriverPath()
 		if (!(await Bun.file(driverPath).exists()))
 			throw new Error(
 				`geckodriver is unavailable at ${driverPath}; set GECKODRIVER to a geckodriver binary to run the native-entry Firefox e2e`,
 			)
-		const firefoxBinary = Bun.env.FIREFOX_BINARY ?? "/snap/firefox/current/usr/lib/firefox/firefox"
+		const firefoxBinary = firefoxBinaryPath()
 		if (!(await Bun.file(firefoxBinary).exists()))
 			throw new Error(
 				`Firefox binary is unavailable at ${firefoxBinary}; set FIREFOX_BINARY to a Firefox binary to run the native-entry Firefox e2e`,
 			)
 
 		fixture = await nativeEntryFixture("firefox")
-		await $`mkdir -p ${projectRoot + "/.cache/native-entry-profiles"}`.quiet()
-		const proc = Bun.spawn(
-			[
-				driverPath,
-				"--allow-system-access",
-				"--port",
-				"0",
-				"--profile-root",
-				projectRoot + "/.cache/native-entry-profiles",
-			],
-			{ stdout: "pipe", stderr: "pipe" },
-		)
-		driver = proc
-		readers = Promise.all([consume(proc.stdout), consume(proc.stderr)])
-		endpoint = await waitFor(
-			async () => {
-				if (proc.exitCode !== null) throw Error(log)
-				const m = log.match(/Listening on (127\.0\.0\.1:\d+)/)
-				return m ? "http://" + m[1] : ""
-			},
-			Boolean,
-			30,
-		)
-		const created = await command("/session", {
-			capabilities: {
-				alwaysMatch: {
-					browserName: "firefox",
-					"moz:firefoxOptions": {
-						binary: firefoxBinary,
-						args: ["-headless"],
-						prefs: {
-							"extensions.webextensions.uuids": JSON.stringify({
-								[fixture.manifest.browser_specific_settings.gecko.id]: uuid,
-							}),
-						},
-					},
-				},
-			},
+		const firefoxDriver = await startFirefoxDriver({
+			extensionDir: fixture.extension,
+			extensionId: fixture.manifest.browser_specific_settings.gecko.id,
+			extensionUuid: uuid,
+			commandTimeoutMs: 240_000,
+			valueErrorIsFailure: true,
+			timeouts: { script: 240_000, pageLoad: 30_000 },
 		})
-		session = created.sessionId
-		browserVersion = created.capabilities.browserVersion
-		await run("/timeouts", { script: 240_000, pageLoad: 30_000 })
-		await run("/moz/addon/install", { path: fixture.extension, temporary: true })
-
-		await waitFor(
-			async () => {
-				for (const h of await run("/window/handles")) {
-					await run("/window", { handle: h })
-					if ((await run("/url")).endsWith("/voices.html")) {
-						return true
-					}
-				}
-				return false
-			},
-			Boolean,
-			20,
-		)
+		driver = firefoxDriver
+		run = firefoxDriver.run
+		script = firefoxDriver.execute
+		evaluate = <T>(expression: string) => firefoxDriver.script<T>(expression)
+		browserVersion = firefoxDriver.browserVersion
+		await firefoxDriver.waitForWindow((url) => url.endsWith("/voices.html"), 20)
 	}, 300_000)
 
 	it("downloads the voice through the production control in Firefox", async () => {
@@ -264,10 +213,7 @@ describe("native entry in Firefox", () => {
 	}, 300_000)
 
 	afterAll(async () => {
-		if (session) await command("/session/" + session, undefined, "DELETE").catch(() => {})
-		driver?.kill()
-		if (driver) await driver.exited
-		await readers
+		await driver?.close()
 		await fixture?.close()
 	}, 180_000)
 })

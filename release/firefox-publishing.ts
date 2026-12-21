@@ -1,6 +1,5 @@
-import { assertLicenseMaterials } from "@@/tools/license-materials"
-import { firefoxMetadata } from "@@/tools/publish/firefox-metadata"
-import { buildVersion, parseVersion } from "@@/tools/release/release-version"
+import { buildVersion, parseVersion } from "@@/build/release-version"
+import { firefoxMetadata } from "@@/release/firefox-metadata"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -313,7 +312,6 @@ if (import.meta.main) {
 		parseVersion(version, true)
 		if (process.env.GITHUB_REF_TYPE !== "tag" || process.env.GITHUB_REF_NAME !== `v${version}`)
 			throw new Error("Publishing requires the matching release tag")
-		await assertLicenseMaterials()
 		let metadata: Record<string, unknown> | undefined
 		if (metadataPath) {
 			const metadataJson: unknown = JSON.parse(await Bun.file(metadataPath).text())

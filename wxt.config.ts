@@ -1,9 +1,9 @@
 import { defineConfig } from "wxt"
 
 import { prepareRuntime } from "./build/prepare-runtime"
+import { buildVersion } from "./build/release-version"
 import { adaptPdfMain } from "./build/runtime-adapters"
 import { productDescription, productName, storeName } from "./src/extension/brand"
-import { buildVersion } from "./tools/release/release-version"
 
 export default defineConfig({
 	srcDir: "src",
@@ -25,7 +25,7 @@ export default defineConfig({
 		includeSources: [
 			"src/**",
 			"build/**",
-			"tools/**",
+			"release/**",
 			"assets/brand/**",
 			"store/assets/reading-selection.png",
 			"public/**",

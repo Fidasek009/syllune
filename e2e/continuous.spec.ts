@@ -11,11 +11,12 @@ import {
 import { checkContinuousPdf } from "@@/e2e/support/checks/continuous-pdf.ts"
 import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
 import { observePdfIndexing } from "@@/e2e/support/observe-pdf-indexing.ts"
-import { projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
+import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
+const projectRoot = resolve(import.meta.dir, "..")
 const browser = "chrome"
 const timeoutMs = 120_000
 
@@ -97,7 +98,16 @@ test.describe("continuous reading", () => {
 	test("captures continuous web selection incrementally", async ({ extensionPage }) => {
 		test.setTimeout(timeoutMs)
 		await extensionPage.goto(fixtureServerUrl)
-		web = await waitFor(() => extensionPage.evaluate<WebResult>(webResult), Boolean)
+		await expect
+			.poll(
+				async () => {
+					web = await extensionPage.evaluate<WebResult>(webResult)
+					return web
+				},
+				{ timeout: 60_000 },
+			)
+			.toBeTruthy()
+		if (!web) throw new Error("Continuous web capture did not produce a result")
 		expect(web.selectedChromePreserved).toBe(true)
 		expect(web.exactSelection).toBe(true)
 		expect(web.characters).toBeGreaterThan(0)
@@ -122,10 +132,17 @@ test.describe("continuous reading", () => {
 		const pdfUrl = `${extensionRoot}/pdf.html?src=${encodeURIComponent(new URL("fixture.pdf", fixtureServerUrl).href)}&source=0&probeIndexing=1`
 		await extensionPage.evaluate(preparePdfMapping)
 		await extensionPage.goto(pdfUrl)
-		const ready = await waitFor(
-			() => extensionPage.evaluate(pdfReady),
-			(state) => state.ready,
-		)
+		let ready: ReturnType<typeof pdfReady> | undefined
+		await expect
+			.poll(
+				async () => {
+					ready = await extensionPage.evaluate(pdfReady)
+					return ready.ready
+				},
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		if (!ready) throw new Error("Continuous PDF fixture did not become ready")
 		expect(ready.ready).toBe(true)
 		expect(ready.pages).toBeGreaterThan(0)
 		continuousPdf = await extensionPage.evaluate(checkContinuousPdf)

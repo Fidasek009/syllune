@@ -3,8 +3,8 @@ import type { browser } from "wxt/browser"
 
 import { instrumentModel } from "@/speech/instrument.ts"
 import { validateConfig, type VoiceConfig } from "@/speech/voice-config.ts"
-import { projectRoot } from "@@/tools/shared/harness.ts"
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
+import { resolve as resolvePath } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
@@ -135,6 +135,7 @@ function installOffscreenPolicyProbe() {
 }
 
 const withSpeech = Bun.env.HOST_LIFECYCLE_SPEECH === "1"
+const projectRoot = resolvePath(import.meta.dir, "..")
 const fixture = `${projectRoot}/.cache/piper/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx`
 const shortened = Bun.env.HOST_LIFECYCLE_REAL_TIME !== "1"
 const retentionMs = shortened ? 1600 : 120_000

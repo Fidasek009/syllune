@@ -1,5 +1,5 @@
 import { productName } from "@/extension/brand"
-import { buildVersion, parseVersion } from "@@/tools/release/release-version"
+import { buildVersion, parseVersion } from "@@/build/release-version"
 import { mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 

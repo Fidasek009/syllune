@@ -1,4 +1,4 @@
-import { pageScript } from "@@/tools/shared/page-script.ts"
+import { pageScript } from "@@/e2e/support/page-script.ts"
 
 export type IndexingGate = {
 	held: number

@@ -12,6 +12,7 @@ import {
 } from "@@/e2e/support/checks/player-controls.ts"
 import { checkAbortedVoiceDeletionInBrowser } from "@@/e2e/support/checks/voice-deletion.ts"
 import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
+import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
 import {
 	recoverSelectionAfterFailure,
 	recoverSelectionFromMenu,
@@ -19,14 +20,15 @@ import {
 	type SelectionScope,
 	verifySelectionContinuation,
 } from "@@/e2e/support/reader-scenarios.ts"
-import { assert, projectRoot, waitFor } from "@@/tools/shared/harness.ts"
-import { observePlayerAudio } from "@@/tools/shared/observe-player-audio.ts"
+import { ok as assert } from "node:assert/strict"
 import { mkdir } from "node:fs/promises"
+import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
 
 // Real downloads, audio and PDF loads exceed Playwright's default timeout.
 const probeTimeout = 600_000
+const projectRoot = resolve(import.meta.dir, "..")
 
 async function requireBuild(browserName: "chrome") {
 	const build = `${projectRoot}/.output/${browserName}-mv3/manifest.json`
@@ -481,11 +483,16 @@ test.describe("chrome product probe", () => {
 			.toBe("Czech")
 		await voicesPage.evaluate(setStoredVoice, "en_US-ljspeech-medium#999")
 		tabId = (await createTab(server.url.href)).id
-		const foundPage = await waitFor(
-			async () => context.pages().find((page) => page.url().startsWith(server.url.href)),
-			(page): page is Page => page !== undefined,
-			15,
-		)
+		let foundPage: Page | undefined
+		await expect
+			.poll(
+				async () => {
+					foundPage = context.pages().find((page) => page.url().startsWith(server.url.href))
+					return foundPage
+				},
+				{ timeout: 15_000 },
+			)
+			.toBeDefined()
 		assert(foundPage, "Fixture tab missing")
 		sourcePage = foundPage
 		sourcePage.setDefaultTimeout(30_000)
@@ -505,7 +512,16 @@ test.describe("chrome product probe", () => {
 			tab: { id: tabId },
 		})
 		assert(started?.ok, started?.error ?? "Reader did not start")
-		const embeddedPlayer = await waitFor(async () => findPlayerFrame(sourcePage), Boolean, 15)
+		let embeddedPlayer: Frame | undefined
+		await expect
+			.poll(
+				async () => {
+					embeddedPlayer = findPlayerFrame(sourcePage)
+					return embeddedPlayer
+				},
+				{ timeout: 15_000 },
+			)
+			.toBeDefined()
 		assert(embeddedPlayer, "The embedded player target is missing")
 		await sourcePage.bringToFront()
 	})
@@ -779,10 +795,7 @@ test.describe("chrome product probe", () => {
 		assert(resumed?.reusedSession === true, "Worker shutdown evicted the paused reader's speech session")
 		if ((await frame.evaluate(playLabel)) === "Play") await frame.locator("#play").click()
 		console.log("Paused reader retained its speech session after service-worker termination.")
-		await waitFor(
-			() => frame.evaluate(messageIsQuiet),
-			(quiet) => quiet,
-		)
+		await expect.poll(() => frame.evaluate(messageIsQuiet), { timeout: 60_000 }).toBe(true)
 		console.log("A new selection recovered from a forced playback failure.")
 	})
 
@@ -864,11 +877,18 @@ test.describe("chrome product probe", () => {
 		test.setTimeout(probeTimeout)
 		console.log("Testing sentence navigation on the actual MD Dash benchmark.")
 		const mdTab = await createTab("https://filipkrasa.salonek.org/projects/md-dash/")
-		const mdPage = await waitFor(
-			async () => context.pages().find((page) => page.url() === "https://filipkrasa.salonek.org/projects/md-dash/"),
-			(page): page is Page => page !== undefined,
-		)
+		let mdPage: Page | undefined
+		await expect
+			.poll(
+				async () => {
+					mdPage = context.pages().find((page) => page.url() === "https://filipkrasa.salonek.org/projects/md-dash/")
+					return mdPage
+				},
+				{ timeout: 60_000 },
+			)
+			.toBeDefined()
 		assert(mdPage, "MD Dash target is missing")
+		const mdTargetPage = mdPage
 		mdPage.setDefaultTimeout(30_000)
 		mdPage.setDefaultNavigationTimeout(30_000)
 		logExceptions(mdPage)
@@ -890,8 +910,18 @@ test.describe("chrome product probe", () => {
 		mdCaptureMs = performance.now() - captureStarted
 		assert(mdStarted?.ok, mdStarted?.error ?? "MD Dash article capture failed")
 		console.log("MD Dash article capture and reader creation:", mdCaptureMs.toFixed(1), "ms")
-		const mdFrame = await waitFor(async () => findPlayerFrame(mdPage), Boolean)
+		let mdFrame: Frame | undefined
+		await expect
+			.poll(
+				async () => {
+					mdFrame = findPlayerFrame(mdTargetPage)
+					return mdFrame
+				},
+				{ timeout: 60_000 },
+			)
+			.toBeDefined()
 		assert(mdFrame, "MD Dash player target is missing")
+		const mdPlayerFrame = mdFrame
 		await mdPage.bringToFront()
 		await mdFrame.evaluate(pauseOnFirstHighlight)
 		await mdFrame.waitForFunction(
@@ -902,7 +932,7 @@ test.describe("chrome product probe", () => {
 		const mdStatus = await mdFrame.evaluate(playerStatus)
 		if (mdStatus.includes("Press Play")) await mdFrame.locator("#play").click()
 		await mdFrame.waitForFunction(statusIs, "Paused", { timeout: 60_000 })
-		await expect.poll(() => mdFrame.evaluate(probeAudioSources), { timeout: 90_000 }).toBeGreaterThanOrEqual(2)
+		await expect.poll(() => mdPlayerFrame.evaluate(probeAudioSources), { timeout: 90_000 }).toBeGreaterThanOrEqual(2)
 		const mdSource = (await mdFrame.evaluate(readerDocument)) as { text: string }
 		const mdChunks = readingChunks(mdSource.text, "en-US")
 		let mdCursor = 0

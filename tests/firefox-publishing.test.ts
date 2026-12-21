@@ -1,4 +1,4 @@
-import { firefoxMetadata } from "@@/tools/publish/firefox-metadata"
+import { firefoxMetadata } from "@@/release/firefox-metadata"
 import {
 	type AmoFetch,
 	assertAmoCredentials,
@@ -8,7 +8,7 @@ import {
 	getExistingAddon,
 	publishFirefox,
 	uploadExactFirefoxPackage,
-} from "@@/tools/publish/firefox-publishing"
+} from "@@/release/firefox-publishing"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"

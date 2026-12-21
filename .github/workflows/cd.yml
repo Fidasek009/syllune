@@ -73,7 +73,7 @@ jobs:
       - name: Resolve build version
         shell: bash
         run: |
-          version="$(bun tools/release/release-version.ts --print)"
+          version="$(bun build/release-version.ts --print)"
           if test "$DRY_RUN" != true && test "$version" = 0.0.0; then
             echo "0.0.0 is a development placeholder, not a release"
             exit 1
@@ -96,7 +96,7 @@ jobs:
         env:
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
           DRY_RUN: "true"
-        run: bun tools/publish/submit-chrome.ts
+        run: bun --bun run wxt submit --dry-run true --chrome-zip ".output/read-aloud-$BUILD_VERSION-chrome.zip" --chrome-api-version v2 --chrome-skip-submit-review false --chrome-cancel-pending false --chrome-publish-type DEFAULT_PUBLISH
       - name: Validate Firefox package and listing metadata without uploading
         if: inputs.store == 'all' || inputs.store == 'firefox'
         shell: bash
@@ -107,8 +107,8 @@ jobs:
           set -euo pipefail
           sources=".output/read-aloud-$BUILD_VERSION-sources.zip"
           test -f "$sources" || { echo "Firefox reviewer sources are missing"; exit 1; }
-          bun tools/publish/firefox-metadata.ts
-          bun tools/publish/firefox-publishing.ts --check-auth
+          bun release/firefox-metadata.ts
+          bun release/firefox-publishing.ts --check-auth
 
   publish:
     name: Publish (${{ matrix.browser }})
@@ -139,7 +139,7 @@ jobs:
       - name: Resolve build version
         shell: bash
         run: |
-          version="$(bun tools/release/release-version.ts --print)"
+          version="$(bun build/release-version.ts --print)"
           if test "$version" = 0.0.0; then
             echo "0.0.0 is a development placeholder, not a release"
             exit 1
@@ -164,7 +164,7 @@ jobs:
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
           CHROME_SERVICE_ACCOUNT_ACCESS_TOKEN: ${{ steps.chrome-auth.outputs.access_token }}
           DRY_RUN: "false"
-        run: bun tools/publish/submit-chrome.ts
+        run: bun --bun run wxt submit --dry-run false --chrome-zip ".output/read-aloud-$BUILD_VERSION-chrome.zip" --chrome-api-version v2 --chrome-skip-submit-review false --chrome-cancel-pending false --chrome-publish-type DEFAULT_PUBLISH
       - name: Submit Firefox package and reviewer sources to AMO
         if: matrix.browser == 'firefox'
         shell: bash
@@ -178,5 +178,5 @@ jobs:
           trap 'rm -rf "$temp"' EXIT
           sources=".output/read-aloud-$BUILD_VERSION-sources.zip"
           test -f "$sources" || { echo "Firefox reviewer sources are missing"; exit 1; }
-          bun tools/publish/firefox-metadata.ts "$temp/amo-metadata.json"
-          bun tools/publish/firefox-publishing.ts --publish "$temp/amo-metadata.json"
+          bun release/firefox-metadata.ts "$temp/amo-metadata.json"
+          bun release/firefox-publishing.ts --publish "$temp/amo-metadata.json"
