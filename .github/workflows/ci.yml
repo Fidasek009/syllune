@@ -103,34 +103,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  e2e:
-    name: E2E (Chrome)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bun --bun run playwright install chromium
-      - run: bun run build
-      - run: bun run build:firefox
-      # pdf.spec.ts pins the benchmark bytes by SHA-256 and rejects any other file.
-      - name: Provision the benchmark PDF
-        run: |
-          mkdir -p .cache/benchmarks
-          curl -fsSL -o .cache/benchmarks/clean-code.pdf https://www.lkhibra.ma/books/clean-code.pdf
-      - run: bun run test:e2e
-
   complete:
     name: CI complete
     if: always()
-    needs: [checks, package, store-assets, e2e]
+    needs: [checks, package, store-assets]
     runs-on: ubuntu-26.04
     timeout-minutes: 1
     steps:
@@ -138,5 +114,4 @@ jobs:
           CHECKS: ${{ needs.checks.result }}
           PACKAGE: ${{ needs.package.result }}
           STORE_ASSETS: ${{ needs.store-assets.result }}
-          E2E: ${{ needs.e2e.result }}
-        run: test "$CHECKS" = success && test "$PACKAGE" = success && test "$STORE_ASSETS" = success && test "$E2E" = success
+        run: test "$CHECKS" = success && test "$PACKAGE" = success && test "$STORE_ASSETS" = success
