@@ -48,7 +48,7 @@ All executable code is bundled under the extension CSP. The only network excepti
 
 ## Evidence and limitations
 
-E2E suites run against isolated copies of the extension (see [CONTRIBUTING.md](../CONTRIBUTING.md#browser-checks) for how they run). Fixtures use the production voice-store schema and helper only in test copies. The suites exercise parts of real Chrome and Firefox builds and the MUNI thesis, with instrumentation and test grants. They do not establish native menu behavior, behavior in every browser version, Windows behavior, physical GPU behavior, complete reading fidelity, or audible latency on the target device. [Known issues](known-issues.md) lists the scope of these limits.
+E2E suites run against isolated copies of the extension (see [CONTRIBUTING.md](../CONTRIBUTING.md#browser-checks) for how they run). Fixtures use the production voice-store schema and helper only in test copies. The Chrome suites exercise parts of real Chrome builds and the MUNI thesis, with instrumentation and test grants; the Firefox e2e legs were removed because no maintained runner exists (see [AGENTS.md](../AGENTS.md)). They do not establish native menu behavior, behavior in every browser version, Windows behavior, physical GPU behavior, complete reading fidelity, or audible latency on the target device. [Known issues](known-issues.md) lists the scope of these limits.
 
 Routing reads `document.contentType` during the user action, never the URL suffix. [Known issues](known-issues.md) covers local-file behavior and native-viewer selection limits. The directory `e2e/` defines test switches such as `PDF_LOCAL`.
 
@@ -56,15 +56,17 @@ WXT and Vite emit the PDF.js workers as hashed assets, and the build ties each w
 
 A PDF selection is a live range with exact page and character offsets; the code never searches for the selected string in the PDF text. Normalization omits layout spaces from PDF text runs, so it still applies. A hyphen at end of line before a lowercase letter marks layout hyphenation and is removed; a hyphen before a capital letter, or in a word that already contains a hyphen, stays. The player speaks only text this same document can highlight.
 
-Native context-menu entry probes pass in Chrome 156 and Firefox 159 with production permissions and the default autoplay setting. Fresh English and Czech profiles start reading from the real browser Read selection menu; audio starts without a second Play click, and the scope stays exact. The probes use no origin grant and no simulated listener. Dated detail: [native entry evidence](evidence/native-entry-2026-11-06.json).
+Native context-menu entry probes passed in Chrome 156 and Firefox 159 with production permissions and the default autoplay setting; the Firefox leg was since removed, and the Chrome spec remains in `e2e/native-entry.spec.ts`. Fresh English and Czech profiles started reading from the real browser Read selection menu; audio started without a second Play click, and the scope stayed exact. The probes used no origin grant and no simulated listener. Dated detail: [native entry evidence](evidence/native-entry-2026-11-06.json).
 
 ### PDF benchmarks
 
 The thesis comes from the live MUNI URL under a test grant. The decoration filter removes running headers and Arabic page numbers; the table caption, one Introduction header, and the Roman front-matter numbers remain. The [product brief](product-brief.md) states the filter rules, and `e2e/pdf.spec.ts` holds the fixture defaults, switches, and expected digest.
 
-The primary benchmark is <https://www.lkhibra.ma/books/clean-code.pdf>, and the thesis is a regression test. Keep the file bytes in the ignored path `.cache/benchmarks/clean-code.pdf`, which `e2e/pdf.spec.ts` defines. The extension matches the independent extraction digest in Chrome 159.0.8154.6 and Firefox 159.0 and passes highlight and selection checks in both. Entry goes through a script under a test grant, not native activation or the permission dialog.
+The primary benchmark is <https://www.lkhibra.ma/books/clean-code.pdf>, and the thesis is a regression test. Keep the file bytes in the ignored path `.cache/benchmarks/clean-code.pdf`, which `e2e/pdf.spec.ts` defines. The extension matched the independent extraction digest in Chrome 159.0.8154.6 and Firefox 159.0 and passed highlight and selection checks in both at that time (the Firefox e2e leg was since removed). Entry goes through a script under a test grant, not native activation or the permission dialog.
 
 Two continuation fixes hold in these probes. Chapter-opening headers need evidence from cached pages that follow them, and words that span a page break must be normalized as a whole word. The thesis text is 84,014 normalized characters, and the filter removes the sequential Roman numerals. Chromium splits the domain `Consensus.app` across text runs, so scope detection keeps dot-joined domains together as one token. No check in this section proves speech quality, target latency, Windows behavior, or the complete reading order.
+
+Measured 2026-12-08: a 570,017-character web scope in 143 portions had initial capture at 0.6 ms and 31 ms in two recorded fixture runs; initial PDF selection routing/capture was 114 ms and 125 ms.
 
 ## Platform sources
 

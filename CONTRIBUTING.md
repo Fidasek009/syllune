@@ -30,15 +30,22 @@ Original project code is [MIT](LICENSE) in the combined bundle. Third-party runt
 
 ## Browser checks
 
-Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts`, configured by `playwright.config.ts` and `e2e/fixtures.ts`, with top-level helpers and Bun.build page fixtures (`*.page.ts`, run inside the extension page) in `e2e/`. Check functions live in the spec files that use them. On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`.
+Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts`, configured by `playwright.config.ts` and `e2e/fixtures.ts`, with top-level helpers and Bun.build page fixtures (`*.page.ts`, run inside the extension page) in `e2e/`. Check functions live in the spec files that use them. E2e runs locally only (`bun run test:e2e`); no workflow runs it. Do not run the tests directly through `bunx`; the e2e helpers use Bun globals and need the Bun runtime that `bun run` provides.
+
+Prerequisites:
+
+- `bun install`
+- `bun --bun run playwright install chromium` (once)
+- `bun run build` first; fixtures copy `.output/chrome-mv3` (`e2e/fixtures.ts`; `e2e/product.spec.ts` fails in `requireBuild` without `.output/chrome-mv3/manifest.json`)
+- Benchmark PDF cached at `.cache/benchmarks/clean-code.pdf` for `e2e/pdf.spec.ts` (`PDF_SOURCE_URL` in that spec reads remote bytes instead of the cached file)
+- A working or virtual audio sink for the speech specs; nothing provisions one
+- `DISPLAY` and `xdotool` only for the native-entry headed segment (`e2e/native-entry.spec.ts`)
 
 ```sh
 bun run test:e2e
 ```
 
-CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The e2e helpers use Bun globals and need the Bun runtime that `bun run` provides.
-
-- `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again.
+- `e2e/product.spec.ts` downloads a voice deliberately in each probe and deletes it again.
 - `e2e/previews.spec.ts` streams catalog previews only after Listen is pressed, and checks that no preview request happens before then.
 - `e2e/pdf.spec.ts` shows that PDFs render and the extension maps PDF text; it does not cover full speech acceptance. Its suite options are documented at the top of the spec. [Engineering benchmarks](docs/engineering.md#pdf-benchmarks) state the limits of this evidence. The test does not click the native permission dialog.
 - `e2e/continuous.spec.ts` checks continuous selections in Chrome without downloading voices or using a cached thesis, using simulated menu events and a generated three-page PDF. It does not measure synthesis, audible continuity, native menu activation, or latency on a target device.
