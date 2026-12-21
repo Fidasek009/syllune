@@ -28,6 +28,11 @@ async function entryText(entries: Map<string, File>, path: string): Promise<stri
 	return file.text()
 }
 
+async function readAllEntries(entries: Map<string, File>): Promise<void> {
+	// Reading every payload forces Bun Archive to verify each entry's CRC, including entries nothing else reads.
+	for (const entry of entries.values()) await entry.arrayBuffer()
+}
+
 async function validatePackage(
 	root: string,
 	browser: Browser,
@@ -44,6 +49,7 @@ async function validatePackage(
 	)
 		throw new Error("Firefox identity mismatch")
 	const entries = await zipEntries(join(root, ".output", `read-aloud-${version}-${browser}.zip`))
+	await readAllEntries(entries)
 	const names = [...entries.keys()]
 	if (names.some((file) => audioPattern.test(file)))
 		throw new Error("Voice preview audio must not be bundled in the extension")
@@ -61,7 +67,9 @@ async function validatePackage(
 		if (!(await linked.text()).trim()) throw new Error(`Empty packaged license text: ${path}`)
 	}
 	if (browser === "firefox") {
-		const files = [...(await zipEntries(join(root, ".output", `read-aloud-${version}-sources.zip`))).keys()]
+		const sourceEntries = await zipEntries(join(root, ".output", `read-aloud-${version}-sources.zip`))
+		await readAllEntries(sourceEntries)
+		const files = [...sourceEntries.keys()]
 		for (const required of [
 			"package.json",
 			"bun.lock",
@@ -174,15 +182,24 @@ test("package validation rejects a corrupt CRC on an entry it never reads", asyn
 			[license]: licenseText,
 		})
 		await expect(validatePackage(directory, "chrome", "0.0.0", "")).resolves.toBeUndefined()
-		// The validator never reads the inventory payload, but Bun Archive.files() rejects a corrupt entry CRC.
+		// Corrupt a payload byte in the inventory entry's local file data, not a CRC field.
+		// The first filename occurrence is the local header (30 bytes before it); its data follows the name and extra field.
 		const bytes = new Uint8Array(await Bun.file(zip).arrayBuffer())
 		const name = new TextEncoder().encode(inventory)
-		let at = bytes.length - name.length
-		while (at > 0 && !name.every((byte, index) => bytes[at + index] === byte)) at--
+		let at = 0
+		while (at <= bytes.length - name.length && !name.every((byte, index) => bytes[at + index] === byte)) at++
 		expect(at).toBeGreaterThan(30)
-		bytes[at - 30] = ((bytes[at - 30] ?? 0) + 1) % 256
+		const header = at - 30
+		expect([bytes[header], bytes[header + 1], bytes[header + 2], bytes[header + 3]]).toEqual([0x50, 0x4b, 0x03, 0x04])
+		const filenameLength = (bytes[header + 26] ?? 0) | ((bytes[header + 27] ?? 0) << 8)
+		const extraLength = (bytes[header + 28] ?? 0) | ((bytes[header + 29] ?? 0) << 8)
+		expect(filenameLength).toBe(name.length)
+		const dataAt = header + 30 + filenameLength + extraLength
+		const corrupted = (bytes[dataAt] ?? 0) ^ 0xff
+		expect(corrupted).not.toBe(bytes[dataAt])
+		bytes[dataAt] = corrupted
 		await Bun.write(zip, bytes)
-		await expect(validatePackage(directory, "chrome", "0.0.0", "")).rejects.toThrow()
+		await expect(validatePackage(directory, "chrome", "0.0.0", "")).rejects.toThrow("failed CRC-32 verification")
 	} finally {
 		await rm(directory, { recursive: true, force: true })
 	}

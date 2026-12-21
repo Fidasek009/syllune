@@ -94,6 +94,7 @@ jobs:
         run: |
           version="$(bun build/release-version.ts --print)"
           mkdir -p .output
+          rm -f ".output/read-aloud-$version-store-assets.zip"
           zip -r ".output/read-aloud-$version-store-assets.zip" store assets/brand public/icons PRIVACY.md LICENSE NOTICE.md SOURCE_CODE_REVIEW.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

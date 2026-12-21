@@ -10,6 +10,7 @@ import {
 	uploadExactFirefoxPackage,
 } from "@@/release/firefox-publishing"
 import { expect, test } from "bun:test"
+import { createHmac, timingSafeEqual } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -90,6 +91,40 @@ function requestUrl(input: RequestInfo | URL) {
 const credentials = { issuer: "user:123:456", secret: "test-only-secret" }
 const validProfile = { id: 123, read_dev_agreement: "2026-01-01T00:00:00Z" }
 
+function authorizationHeader(headers: HeadersInit | undefined): string | undefined {
+	if (!headers) return undefined
+	if (headers instanceof Headers) return headers.get("Authorization") ?? undefined
+	if (Array.isArray(headers)) return headers.find(([name]) => name.toLowerCase() === "authorization")?.[1]
+	return headers["Authorization"]
+}
+
+function expectAmoJwt(authorization: string | undefined) {
+	expect(authorization?.startsWith("JWT ")).toBe(true)
+	const parts = (authorization?.slice(4) ?? "").split(".")
+	expect(parts).toHaveLength(3)
+	const headerPart = parts[0]
+	const payloadPart = parts[1]
+	const signaturePart = parts[2]
+	if (!headerPart || !payloadPart || !signaturePart) throw new Error("Expected a three-part AMO JWT")
+	const header: unknown = JSON.parse(Buffer.from(headerPart, "base64url").toString("utf8"))
+	expect(header).toEqual({ alg: "HS256" })
+	const payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as {
+		iss?: unknown
+		iat?: unknown
+		exp?: unknown
+	}
+	expect(payload.iss).toBe(credentials.issuer)
+	expect(typeof payload.iat).toBe("number")
+	expect(typeof payload.exp).toBe("number")
+	const lifetime = (payload.exp as number) - (payload.iat as number)
+	expect(lifetime).toBeGreaterThan(0)
+	expect(lifetime).toBeLessThanOrEqual(300)
+	const expected = createHmac("sha256", credentials.secret).update(`${headerPart}.${payloadPart}`).digest()
+	const actual = Buffer.from(signaturePart, "base64url")
+	expect(actual).toHaveLength(expected.length)
+	expect(timingSafeEqual(actual, expected)).toBe(true)
+}
+
 test.each([
 	{ id: "123", read_dev_agreement: "2026-01-01T00:00:00Z" },
 	{ id: 12.5, read_dev_agreement: "2026-01-01T00:00:00Z" },
@@ -107,11 +142,17 @@ test.each([
 })
 
 test("AMO credential precheck accepts a complete profile", async () => {
+	const authorizations: Array<string | undefined> = []
 	const request = createAmoRequester(credentials, {
-		fetchFn: async () => Response.json(validProfile),
+		fetchFn: async (_input, init) => {
+			authorizations.push(authorizationHeader(init?.headers))
+			return Response.json(validProfile)
+		},
 		pause: async () => {},
 	})
 	await expect(assertAmoCredentials(request)).resolves.toBeUndefined()
+	expect(authorizations).toHaveLength(1)
+	expectAmoJwt(authorizations[0])
 })
 
 test("AMO requests honor Retry-After seconds on 429", async () => {
@@ -177,14 +218,14 @@ const desiredListing = {
 }
 
 async function runAttach(
-	state: { addon: Record<string, unknown>; privacy: string | null },
+	state: { addon: Record<string, unknown>; refreshedAddon?: Record<string, unknown>; privacy: string | null },
 	run: (context: {
-		requests: Array<{ method: string; path: string; body: unknown }>
+		requests: Array<{ method: string; path: string; body: unknown; authorization: string | undefined }>
 		privacyPolicy: string
 	}) => Promise<void>,
 ) {
 	const root = await mkdtemp(join(tmpdir(), "firefox-attach-test-"))
-	const requests: Array<{ method: string; path: string; body: unknown }> = []
+	const requests: Array<{ method: string; path: string; body: unknown; authorization: string | undefined }> = []
 	try {
 		const iconPath = join(root, "icon-128.png")
 		const english = join(root, "voices-english.png")
@@ -193,12 +234,14 @@ async function runAttach(
 		await Bun.write(english, "english-bytes")
 		await Bun.write(czech, "czech-bytes")
 		let nextPreviewId = 22
+		let addonGets = 0
 		const fetchFn: AmoFetch = async (input, init) => {
 			const url = requestUrl(input)
 			const path = decodeURIComponent(url.pathname.replace("/api/v5/", ""))
 			const method = init?.method ?? "GET"
-			requests.push({ method, path, body: init?.body })
-			if (path === attachPath && method === "GET") return Response.json(state.addon)
+			requests.push({ method, path, body: init?.body, authorization: authorizationHeader(init?.headers) })
+			if (path === attachPath && method === "GET")
+				return Response.json(addonGets++ === 0 ? state.addon : (state.refreshedAddon ?? state.addon))
 			if (path === attachPath && method === "PATCH") return Response.json({})
 			if (path === `${attachPath}eula_policy/` && method === "GET")
 				return Response.json({ privacy_policy: state.privacy === null ? null : { "en-US": state.privacy } })
@@ -245,6 +288,7 @@ test("listing attach writes nothing when privacy, icon and screenshots already m
 		},
 		async ({ requests }) => {
 			expect(requests.every((item) => item.method === "GET")).toBe(true)
+			expectAmoJwt(requests[0]?.authorization)
 		},
 	)
 })
@@ -286,6 +330,48 @@ test("listing attach PATCHes only changed privacy, icon and screenshots", async 
 				caption: { "en-US": czechCaption },
 				position: 2,
 			})
+			expectAmoJwt(writes[0]?.authorization)
+			expect(requests.filter((item) => item.method === "GET" && item.path === attachPath)).toHaveLength(2)
+		},
+	)
+})
+
+test("listing attach matches screenshots against the re-fetched add-on after PATCHes", async () => {
+	await runAttach(
+		{
+			privacy: "outdated privacy policy",
+			addon: {
+				guid: attachExtensionId,
+				channels: ["listed"],
+				name: { "en-US": "Outdated name" },
+				summary: desiredListing.summary,
+				icon_url: "https://addons.mozilla.org/static/img/addon-icons/default.png",
+				previews: [],
+			},
+			refreshedAddon: {
+				guid: attachExtensionId,
+				channels: ["listed"],
+				...desiredListing,
+				icon_url: "https://addons.mozilla.org/static/img/addon_icons/icon.png",
+				previews: [
+					{ id: 31, position: 1, caption: { "en-US": englishCaption } },
+					{ id: 32, position: 2, caption: { "en-US": czechCaption } },
+				],
+			},
+		},
+		async ({ requests }) => {
+			const writes = requests.filter((item) => item.method !== "GET")
+			expect(writes.map((item) => `${item.method} ${item.path}`)).toEqual([
+				`PATCH ${attachPath}`,
+				`PATCH ${attachPath}eula_policy/`,
+				`PATCH ${attachPath}`,
+			])
+			expectAmoJwt(writes[0]?.authorization)
+			const iconPatch = requests.findLastIndex(
+				(item) => item.method === "PATCH" && item.path === attachPath && item.body instanceof FormData,
+			)
+			expect(iconPatch).toBeGreaterThan(-1)
+			expect(requests.slice(iconPatch + 1).some((item) => item.method === "GET" && item.path === attachPath)).toBe(true)
 		},
 	)
 })
@@ -481,6 +567,7 @@ test("publishFirefox completes against a local AMO mock server", async () => {
 			],
 		}
 		const server = Bun.serve({
+			hostname: "127.0.0.1",
 			port: 0,
 			async fetch(req) {
 				const url = new URL(req.url)

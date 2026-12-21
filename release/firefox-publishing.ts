@@ -210,7 +210,11 @@ export async function attachListingAssets(
 		icon.set("icon", Bun.file(options.iconPath), "icon-128.png")
 		await request(path, "PATCH", icon)
 	}
-	const previews = Array.isArray(current.previews) ? current.previews : []
+	// The PATCHes above may have changed AMO's listing; match screenshots against a fresh snapshot.
+	const refreshedJson: unknown = await (await request(path)).json()
+	if (!isAddon(refreshedJson) || refreshedJson.guid !== options.extensionId)
+		throw new Error("AMO ID mismatch or account lacks access to this add-on's publishing details")
+	const previews = refreshedJson.previews
 	for (const [index, screenshot] of options.screenshots.entries()) {
 		const position = index + 1
 		let preview = previews.find((item) => item.position === position)

@@ -27,7 +27,7 @@
 		"catalog:update": "CATALOG_UPDATE=1 bun test tests/catalog-update.test.ts",
 		"previews:plan": "bun test tests/voice-previews.test.ts",
 		"previews:generate": "GENERATE_PREVIEWS=1 bun run test:e2e e2e/generate-previews.spec.ts",
-		"previews:package": "PREVIEW_PACKAGE=1 bun run test:e2e e2e/generate-previews.spec.ts -g 'package voice previews'"
+		"previews:package": "PREVIEW_PACKAGE=1 bun run test:e2e e2e/generate-previews.spec.ts"
 	},
 	"devDependencies": {
 		"@huggingface/hub": "2.19.0",
@@ -37,7 +37,6 @@
 		"@webgpu/types": "0.1.74",
 		"eslint-plugin-no-only-tests": "3.4.0",
 		"p-limit": "7.3.3",
-		"playwright-core": "1.66.1",
 		"protobufjs": "8.8.1",
 		"typescript": "7.0.2",
 		"web-ext": "10.10.0",
