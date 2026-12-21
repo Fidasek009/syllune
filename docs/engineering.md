@@ -4,7 +4,7 @@ Architecture and implementation. [Known issues](known-issues.md) lists measured 
 
 ## Toolchain
 
-`bunfig.toml` sets `minimumReleaseAge = 86400`, enforced by the scanner in `tools/dependency-age-scanner.ts`. Releases at least 24 hours old pass; younger releases, releases with no date, registry failures, and sources outside public npm stop the installation. A frozen install therefore needs registry network access. The runtime and offline speech do not.
+`bunfig.toml` sets `minimumReleaseAge = 86400`, enforced by the scanner in `build/dependency-age-scanner.ts`. Releases at least 24 hours old pass; younger releases, releases with no date, registry failures, and sources outside public npm stop the installation. A frozen install therefore needs registry network access. The runtime and offline speech do not.
 
 Security updates bypass the Dependabot cooldown in `.github/dependabot.yml` but must still pass the Bun age check. Dependabot enforces the Actions cooldown, not the Bun cooldown. Keep the scanner source in the reviewer archives; do not bypass the scanner to make an update pass. Sources: the [install scanner](https://bun.sh/docs/pm/security-scanner-api), [Bun minimum release age](https://bun.sh/docs/pm/cli/install#minimum-release-age), and [Dependabot cooldown](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown).
 

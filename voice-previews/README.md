@@ -6,15 +6,15 @@ People use these recordings for playback only. People do not use these recording
 
 ## Production
 
-`package.json` defines three scripts. `tools/previews/generate-voice-previews.ts` and `tools/previews/package-voice-previews.ts` implement those commands. Run the first two commands after you build Chrome.
+`package.json` defines three scripts. `tests/voice-previews.test.ts` implements `previews:plan`, and `e2e/generate-previews.spec.ts` implements `previews:generate` and `previews:package` (helpers in `tests/support/voice-preview-catalog.ts` and `e2e/support/render-voice-preview.ts`). Run the first two commands after you build Chrome.
 
 ```sh
 bun run previews:plan
-bun run previews:generate --all
+bun run previews:generate
 ```
 
 - `previews:plan` checks coverage for every catalog model. The command downloads nothing.
-- Generation runs one model at a time. The generator verifies source hashes before it generates audio. The generator resumes a run by skipping recordings that still match their recorded bytes, model, config, and text. Each record names the renderer that produced the recording. A change to the delivery URL, a notice, or the bundle does not by itself require new audio. Pass `--regenerate` with model IDs or `--all` after a speech-engine change if you need new audio.
+- Generation runs one model at a time. The generator verifies source hashes before it generates audio. The generator resumes a run by skipping recordings that still match their recorded bytes, model, config, and text. Each record names the renderer that produced the recording. A change to the delivery URL, a notice, or the bundle does not by itself require new audio. After a speech-engine change, delete or stale-date the affected recordings and run `bun run previews:generate` again if you need new audio.
 - The generator saves each successful record immediately. The generator continues after a failed model. The generator exits with a nonzero status when a selected model fails or needs an unsupported pronunciation engine. The generator never removes or replaces a model without reporting the failure.
 - Each language uses one passage for all regional and quality variants in that language. The generator fails if a required language text is missing. The generator never substitutes English text. The generator uses speaker zero for every model; speaker zero is the play control on the model card. The catalog contains no per-speaker previews.
 - The generator writes a report to `.cache/evidence/voice-preview-coverage.json`. The generator script defines that path. The report lists each model as recorded, missing or stale, failed, or blocked by the current runtime.
@@ -28,12 +28,12 @@ To update the collection, complete these steps.
 
 1. `bun run previews:package` verifies the recording for every available model. The command stages delivery files in `.cache/preview-delivery`.
 2. Commit and push those files on the `voice-previews` branch with normal Git commands; never force-push the history of that branch.
-3. `bun run previews:package <full-published-commit>` verifies the public files, CORS headers, and recording hashes. The command then updates `src/speech/previews.json`. Commit that manifest on main. Include any model or provenance changes in that commit.
+3. Set `PREVIEW_PIN_REVISION` to the full published 40-hex commit and run the pin test in `e2e/generate-previews.spec.ts` (`verify and pin published voice previews`); it verifies the public files, CORS headers, and recording hashes, then updates `src/speech/previews.json`. Commit that manifest on main. Include any model or provenance changes in that commit.
 
 You do not need a new account, secret, or publishing service. Reuse unchanged recordings. Regenerate a recording only when its recipe changes.
 
 ## Availability
 
-`src/speech/voices.json` excludes a model from download and reading choices when its `unsupported` field is set. Users can still remove older downloads of excluded models. Maintainers can test an excluded candidate with `bun run previews:generate --recheck <model-id>` while they add support for its engine; that test does not change production availability.
+`src/speech/voices.json` excludes a model from download and reading choices when its `unsupported` field is set. Users can still remove older downloads of excluded models. Maintainers can test an excluded candidate by running its per-voice test in `e2e/generate-previews.spec.ts` with `GENERATE_PREVIEWS=1` while they add support for its engine; that test does not change production availability.
 
 The [docs/evidence/](../docs/evidence/) directory holds delivery evidence from past runs. Treat that evidence as a historical record. Do not treat that evidence as a source for current status.

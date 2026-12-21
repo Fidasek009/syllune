@@ -22,7 +22,7 @@ Never download a model automatically. A download must be a deliberate user actio
 
 ## Technical notes
 
-Model management and the [preview production](voice-previews/README.md) both derive from the complete catalog in `src/speech/catalog.ts`. The catalog covers every language and quality variant. Previews are hosted separately and fetched only when the user presses Listen for a voice. The `catalog:update` script refreshes pinned metadata from the upstream catalog; it downloads no model weights.
+Model management and the [preview production](voice-previews/README.md) both derive from the complete catalog in `src/speech/catalog.ts`. The catalog covers every language and quality variant. Previews are hosted separately and fetched only when the user presses Listen for a voice. The `catalog:update` script runs the gated test in `tests/catalog-update.test.ts` (`CATALOG_UPDATE=1`), which refreshes pinned metadata from the upstream catalog; it downloads no model weights.
 
 The extension uses a Piper-based speech implementation. [Engineering guidance](docs/engineering.md) describes the approach and the gates that remain open.
 
@@ -38,13 +38,13 @@ A passing run verifies the supplied license and source materials. It does not pr
 
 ## Browser checks
 
-Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, shared checks: `e2e/support/checks/`, shared harness: `tools/shared/`). On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`. An existing build under `~/.cache/ms-playwright/` also works; `tools/shared/extension-browser.ts` finds it through its `chromeExecutable` fallback.
+Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, shared checks: `e2e/support/checks/`, shared support: `e2e/support/` including `poll.ts`, `page-script.ts`, `observe-player-audio.ts`, and `firefox-driver.ts`). On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`; `e2e/fixtures.ts` launches it with `channel: "chromium"` and has no `chromeExecutable` fallback.
 
 ```sh
 bun run test:e2e
 ```
 
-CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The shared harness uses Bun globals and needs the Bun runtime that `bun run` provides.
+CI runs the same command. Do not run the tests directly through `bunx`; the install above only provisions browser binaries. The support helpers use Bun globals and need the Bun runtime that `bun run` provides.
 
 Firefox legs are `bun:test` suites in `e2e/*.firefox.test.ts`:
 
@@ -54,7 +54,7 @@ bun run test:e2e:firefox
 
 They need geckodriver and the Firefox binary, plus a prior build; they run headless, and a working audio sink is not proven. Run them by hand only; they do not run in CI.
 
-- `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again. On Linux, `bun tools/with-test-audio.ts <command>` provides a PulseAudio test sink for local runs. It installs no system service, is never part of the extension, and stops with an error if the fixture under `.cache/test-audio/` was not provisioned.
+- `e2e/product.spec.ts` needs `bun run build` first; its `requireBuild` check fails when `.output/chrome-mv3/manifest.json` is missing. It needs working audio output. Each probe downloads a voice deliberately and deletes it again. On Linux, `bun e2e/support/with-test-audio.ts <command>` provides a PulseAudio test sink for local runs. It installs no system service, is never part of the extension, and stops with an error if the fixture under `.cache/test-audio/` was not provisioned.
 - `e2e/previews.spec.ts` streams catalog previews only after Listen is pressed, and checks that no preview request happens before then.
 - `e2e/pdf.spec.ts` shows that PDFs render and the extension maps PDF text; it does not cover full speech acceptance. It defines the cached thesis path and `PDF_SOURCE_URL`; flags such as `PDF_CHECK_SPEECH` and `PDF_LOCAL` keep their names. [Engineering benchmarks](docs/engineering.md#pdf-benchmarks) state the limits of this evidence. The test does not click the native permission dialog. In a normal browser, the new PDF tab may ask for access to the PDF's site. That is optional site access, not an all-sites grant at installation.
 - `e2e/continuous.spec.ts` checks continuous selections in Chrome without downloading voices or using a cached thesis. The Firefox version is `e2e/continuous.firefox.test.ts`, run through `bun run test:e2e:firefox`. It checks the installed web menu and player transport, extraction of oversized web pages, PDF selection before later pages are indexed, replacement, and word highlighting. It uses simulated menu events and a generated three-page PDF. It does not measure synthesis, audible continuity, native menu activation, or latency on a target device.
