@@ -1,9 +1,7 @@
 import { adaptOrtBindings, adaptOrtImports, adaptPdfWorker } from "./runtime-adapters"
 
-// Copies and adapts the ONNX/PDF runtime assets from node_modules into
-// public/runtime and public/pdf-runtime. Idempotent: identical files are
-// reused instead of recopied. Called by the WXT build:before hook and
-// directly by tests/runtime-adapters.test.ts.
+// Runs from WXT's build:before hook and directly in tests. Identical files
+// are reused so rebuilds skip recopying large binaries.
 export async function prepareRuntime(): Promise<void> {
 	const root = Bun.fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/u, "")
 	const out = `${root}/public/runtime`

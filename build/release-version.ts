@@ -43,7 +43,6 @@ export function validateRelease(tag: string, previousTags: Array<string>): strin
 		try {
 			previous = parseVersion(versionFromTag(previousTag))
 		} catch {
-			// Skip tags that are not stable releases.
 			continue
 		}
 		const difference = current.findIndex((part, index) => part !== previous[index])

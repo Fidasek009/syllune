@@ -40,7 +40,6 @@ function readerDocument() {
 	return api.runtime.sendMessage({ type: "reader", session: location.hash.slice(1), command: "document" })
 }
 
-// Observes real Audio elements.
 function nativeEntryState() {
 	const probe = window as unknown as Window & { __probeAudio?: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection

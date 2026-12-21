@@ -313,7 +313,7 @@ audio.addEventListener("error", () => {
 	}
 })
 const stopWatchingVoices = onVoicesChanged((id) => {
-	// The download and delete handlers refresh installed voices when they finish.
+	// Own download/delete handlers refresh themselves; this covers external changes.
 	if (!downloads.has(id) && !deleting.has(id)) void refreshInstalled()
 })
 window.addEventListener("pagehide", () => {

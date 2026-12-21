@@ -1345,7 +1345,6 @@ test.describe("chrome product probe", () => {
 		)
 		await mdPage.screenshot({ path: `${root}/.cache/product-probe/md-dash.png` })
 		console.log("MD Dash next/previous navigation passed without restarting at the article beginning.")
-		// Used by the deletion test below.
 		mdPlayerFrameForDeletion = mdFrame
 	})
 

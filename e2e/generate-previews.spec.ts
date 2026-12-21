@@ -140,7 +140,6 @@ test.describe("generate voice previews", () => {
 			const unsupported = voice.unsupported
 			if (unsupported) test.skip(true, unsupported)
 			test.setTimeout(600_000)
-			// Resume: a current recording verifies without rendering (renderer hash omitted).
 			if (await currentPreview(voice, records[voice.id], directory)) {
 				expect(true).toBe(true)
 				return
