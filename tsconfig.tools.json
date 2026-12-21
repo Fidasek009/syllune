@@ -4,6 +4,14 @@
 		"types": ["bun"],
 		"lib": ["ESNext", "DOM", "DOM.Iterable"]
 	},
-	"include": ["scripts/**/*.ts", "tests/**/*.ts", ".wxt/types/paths.d.ts", "src/reading/bridge.ts"],
+	"include": [
+		"playwright.config.ts",
+		"build/**/*.ts",
+		"e2e/**/*.ts",
+		"tests/**/*.ts",
+		"release/**/*.ts",
+		".wxt/types/paths.d.ts",
+		"src/reading/bridge.ts"
+	],
 	"exclude": []
 }

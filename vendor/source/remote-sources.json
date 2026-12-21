@@ -53,7 +53,7 @@
 		"selectedBackends": {
 			"cpu": "ort.wasm JS build plus simd/threaded WASM; onnxruntime_webassembly target links ORT core/CPU providers/MLAS, ONNX/protobuf/flatbuffers/re2 and configured headers.",
 			"gpu": "ort.webgpu JS build with JSEP disabled plus simd/threaded asyncify WASM; supplier build adds --use_webgpu --use_webnn and reduced_types.config. Emscripten links Dawn's emdawnwebgpu C/C++ bridge/generated interfaces, not desktop Dawn GPU drivers.",
-			"sourceOfFlags": "tools/ci_build/github/azure-pipelines/templates/linux-wasm-ci.yml and cmake/onnxruntime_webassembly.cmake at the pinned source; all local changes are in scripts/prepare-runtime.ts."
+			"sourceOfFlags": "tools/ci_build/github/azure-pipelines/templates/linux-wasm-ci.yml and cmake/onnxruntime_webassembly.cmake at the pinned source; all local changes are in build/prepare-runtime.ts."
 		},
 		"nativeFetchContent": [
 			{

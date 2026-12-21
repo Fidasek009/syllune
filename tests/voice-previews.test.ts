@@ -6,7 +6,7 @@ import {
 	type PreviewRecord,
 	previewText,
 	selectPreviewVoices,
-} from "@@/scripts/voice-preview-catalog.ts"
+} from "@@/tests/support/voice-preview-catalog.ts"
 import originals from "@@/voice-previews/catalog.json"
 import { $ } from "bun"
 import { afterEach, expect, test } from "bun:test"

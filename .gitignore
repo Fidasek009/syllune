@@ -4,6 +4,7 @@ public/pdf-runtime/
 .wxt/
 .output/
 .cache/
+test-results/
 .env
 .env.*
 voice-previews/*.wav

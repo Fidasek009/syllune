@@ -1,7 +1,10 @@
-import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "@@/scripts/runtime-adapters"
+import { prepareRuntime } from "@@/build/prepare-runtime"
+import { adaptOrtBindings, adaptOrtImports, adaptPdfMain, adaptPdfWorker } from "@@/build/runtime-adapters"
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
+
+await prepareRuntime()
 
 const ort = await Bun.file(
 	join(import.meta.dirname, "..", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs"),
