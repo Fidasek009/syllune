@@ -2,29 +2,17 @@ import type { SpeechPerformance } from "@/speech/diagnostics.ts"
 import type { BrowserContext, CDPSession, Frame, Page } from "@playwright/test"
 import type { browser } from "wxt/browser"
 
+import { playbackCopy } from "@/playback/copy.ts"
 import { readingChunks, sentenceTarget } from "@/reading/chunks.ts"
 import { voices } from "@/speech/catalog.ts"
 import { voiceStore } from "@/speech/voice-store.ts"
-import {
-	checkLiveSpeedInBrowser,
-	checkSpeedPanelInBrowser,
-	checkVolumeInBrowser,
-} from "@@/e2e/support/checks/player-controls.ts"
-import { checkAbortedVoiceDeletionInBrowser } from "@@/e2e/support/checks/voice-deletion.ts"
-import { observeContextMenu } from "@@/e2e/support/observe-context-menu.ts"
-import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
-import {
-	recoverSelectionAfterFailure,
-	recoverSelectionFromMenu,
-	type RecoveryDriver,
-	type SelectionScope,
-	verifySelectionContinuation,
-} from "@@/e2e/support/reader-scenarios.ts"
 import { ok as assert } from "node:assert/strict"
 import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
+import { observeContextMenu } from "./observe-context-menu.ts"
+import { observePlayerAudio, type ProbeWindow } from "./observe-player-audio.ts"
 
 // Real downloads, audio and PDF loads exceed Playwright's default timeout.
 const probeTimeout = 600_000
@@ -52,6 +40,8 @@ test.use({
 })
 
 type HighlightRange = { start: number; end: number }
+
+type SelectionScope = { text: string; session: string }
 
 type ProbeMenuResult = { ok?: boolean; error?: string }
 
@@ -391,6 +381,304 @@ async function readLastSpeechPerformance() {
 	return (await api.storage.local.get("lastSpeechPerformance")).lastSpeechPerformance as SpeechPerformance | undefined
 }
 
+// Requires active playback; drivers check keyboard dismissal.
+async function verifyVolume() {
+	const probeWindow = window as ProbeWindow
+	const settle = async (predicate: () => boolean) => {
+		const deadline = performance.now() + 1500
+		while (!predicate() && performance.now() < deadline)
+			await new Promise((resolve) => {
+				setTimeout(resolve, 25)
+			})
+	}
+	const recordedAt = (stored: unknown) => {
+		if (stored && typeof stored === "object" && "lastSpeechPerformance" in stored) {
+			const measurement = stored.lastSpeechPerformance
+			if (measurement && typeof measurement === "object" && "recordedAt" in measurement)
+				if (typeof measurement.recordedAt === "string") return measurement.recordedAt
+		}
+		throw new Error("Playback has no performance measurement")
+	}
+	const extension = probeWindow.browser ?? probeWindow.chrome
+	if (!extension) throw new Error("Extension storage API is unavailable")
+	const audio = probeWindow.__probeAudio
+	// Call the real MediaSession handlers. Synthetic DOM keys would test the wrong path.
+	const play = document.querySelector<HTMLButtonElement>("#play")
+	if (!play) throw new Error("Playback controls are missing")
+	for (const action of ["pause", "pause"] as const) audio.mediaActions.get(action)?.({ action })
+	await settle(() => play.getAttribute("aria-label") === "Play" && !play.disabled)
+	if (navigator.mediaSession.playbackState !== "paused" || play.disabled)
+		throw new Error("Media pause did not pause playback")
+	const initialStops = audio.stops
+	for (const action of ["play", "play"] as const) audio.mediaActions.get(action)?.({ action })
+	await settle(() => navigator.mediaSession.playbackState === "playing" && !play.disabled)
+	// Read-ahead may buffer while paused, but duplicate play/pause must not restart audio.
+	if (play.getAttribute("aria-label") !== "Pause" || audio.stops !== initialStops)
+		throw new Error("Media play did not resume existing audio idempotently")
+	for (const action of ["previoustrack", "nexttrack", "stop"] as const)
+		if (!audio.mediaActions.get(action)) throw new Error(`Missing media action: ${action}`)
+	const currentVolume = () => audio.elements.find((element) => !element.paused)?.volume ?? Number.NaN
+	if (!Number.isFinite(currentVolume())) throw new Error("Playback has no active output element")
+	const bar = document.querySelector<HTMLElement>("#bar")
+	const volume = document.querySelector<HTMLInputElement>("#volume")
+	const sound = document.querySelector<HTMLButtonElement>("#sound")
+	const panel = document.querySelector<HTMLElement>("#volume-panel")
+	const voice = document.querySelector<HTMLButtonElement>("#voice")
+	if (!bar || !volume || !sound || !panel || !voice) throw new Error("Playback controls are missing")
+	const before = audio.stops
+	const barHeight = bar.getBoundingClientRect().height
+	const previous = recordedAt(await extension.storage.local.get("lastSpeechPerformance"))
+	sound.click()
+	await new Promise((resolve) => {
+		setTimeout(resolve, 150)
+	})
+	if (!panel.matches(":popover-open") || document.activeElement !== volume)
+		throw new Error("Volume did not open and focus its native slider")
+	const rect = panel.getBoundingClientRect()
+	if (
+		rect.bottom > innerHeight ||
+		rect.top < barHeight + 7 ||
+		bar.getBoundingClientRect().height !== barHeight ||
+		voice.getBoundingClientRect().width > 148
+	)
+		throw new Error("Volume panel clipped or voice selector is too wide")
+	volume.value = "50"
+	volume.dispatchEvent(new Event("input"))
+	volume.dispatchEvent(new Event("change"))
+	await settle(() => Math.abs(currentVolume() - 0.25) <= 0.01)
+	const gain = currentVolume()
+	if (Math.abs(gain - 0.25) > 0.01) throw new Error(`Output gain did not follow volume: ${gain}`)
+	const stored: unknown = await extension.storage.local.get(["volume", "lastSpeechPerformance"])
+	if (
+		!stored ||
+		typeof stored !== "object" ||
+		!("volume" in stored) ||
+		stored.volume !== 50 ||
+		recordedAt(stored) !== previous ||
+		audio.stops !== before
+	)
+		throw new Error("Volume restarted synthesis/audio or did not persist")
+	volume.value = "0"
+	volume.dispatchEvent(new Event("input"))
+	await settle(() => currentVolume() <= 0.001)
+	if (currentVolume() > 0.001)
+		throw new Error(
+			`Zero volume did not mute output: ${JSON.stringify({ gain: currentVolume(), playing: audio.elements.filter((element) => !element.paused).length })}`,
+		)
+	volume.value = "75"
+	volume.dispatchEvent(new Event("input"))
+	volume.dispatchEvent(new Event("change"))
+	return {
+		mediaPlayPause: true,
+		perceptualGain: gain,
+		muted: true,
+		persisted: true,
+		sourceUnchanged: true,
+		sliderFocused: true,
+		voiceWidth: voice.getBoundingClientRect().width,
+	}
+}
+
+async function verifySpeedPanel(verifyLiveAdjustment = false) {
+	const bar = document.querySelector<HTMLElement>("#bar")
+	const rate = document.querySelector<HTMLButtonElement>("#rate")
+	const panel = document.querySelector<HTMLElement>("#speed-panel")
+	const volumePanel = document.querySelector<HTMLElement>("#volume-panel")
+	if (!bar || !rate || !panel || !volumePanel) throw new Error("Playback controls are missing")
+	const barHeight = bar.getBoundingClientRect().height
+	rate.click()
+	const deadline = performance.now() + 1500
+	while (performance.now() < deadline) {
+		const rect = panel.getBoundingClientRect()
+		if (
+			panel.matches(":popover-open") &&
+			document.activeElement?.id === "speed" &&
+			rect.bottom <= innerHeight &&
+			rect.top >= barHeight + 7
+		)
+			break
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+	}
+	if (!panel.matches(":popover-open") || document.activeElement?.id !== "speed" || volumePanel.matches(":popover-open"))
+		throw new Error("Speed panel did not replace volume and focus its slider")
+	const rect = panel.getBoundingClientRect()
+	if (rect.top < barHeight + 7 || rect.bottom > innerHeight || bar.getBoundingClientRect().height !== barHeight)
+		throw new Error("Speed panel enlarged the bar or clipped")
+	if (verifyLiveAdjustment) {
+		const speed = document.querySelector<HTMLInputElement>("#speed")
+		if (!speed) throw new Error("Playback controls are missing")
+		speed.dispatchEvent(new Event("input"))
+		speed.dispatchEvent(new Event("change"))
+		await new Promise((resolve) => {
+			setTimeout(resolve, 150)
+		})
+		if (!panel.matches(":popover-open") || document.activeElement !== speed || speed.disabled || rate.disabled)
+			throw new Error("Speed adjustment dismissed or disabled the live slider")
+	}
+	panel.hidePopover()
+	return { focusPreserved: verifyLiveAdjustment, floating: true, barHeightUnchanged: true, sliderFocused: true }
+}
+
+function failPlayback() {
+	const voice = document.querySelector<HTMLButtonElement>("#voice")
+	const selected = document.querySelector<HTMLElement>('#voice-menu [aria-selected="true"]')
+	if (!voice || voice.disabled || !selected) throw new Error("Playback voice control is unavailable")
+	document.body.setAttribute("data-probe-fail-buffer", "")
+	// Reselecting makes paused buffered clips fail next.
+	selected.click()
+}
+
+const checkVolumeInBrowser = verifyVolume
+const checkSpeedPanelInBrowser = verifySpeedPanel
+const failNextPlaybackInBrowser = failPlayback
+
+async function verifyLiveSpeed() {
+	const observation = (window as ProbeWindow).__probeAudio
+	const audio = observation.elements.find((element) => !element.paused)
+	if (!audio) throw new Error("Speed check requires active playback")
+	const starts = observation.starts.length
+	const stops = observation.stops
+	const time = audio.currentTime
+	const slider = document.querySelector<HTMLInputElement>("#speed")
+	if (!slider) throw new Error("Speed check requires the speed slider")
+	slider.value = "1.1"
+	slider.dispatchEvent(new Event("input"))
+	if (audio.playbackRate !== 1.1 || !audio.preservesPitch) throw new Error("Live speed must preserve pitch")
+	slider.dispatchEvent(new Event("change"))
+	const deadline = performance.now() + 1500
+	while (performance.now() < deadline) {
+		if (
+			!audio.paused &&
+			audio.currentTime > time &&
+			observation.starts.length === starts &&
+			observation.stops === stops
+		)
+			break
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+	}
+	if (audio.paused || audio.currentTime <= time || observation.starts.length !== starts || observation.stops !== stops)
+		throw new Error("Speed change interrupted playback")
+	return { playbackRate: audio.playbackRate, preservesPitch: audio.preservesPitch }
+}
+const checkLiveSpeedInBrowser = verifyLiveSpeed
+
+// Test copies only. Abort the real IndexedDB delete.
+async function abortVoiceDeletion([id, schema]: [string, typeof voiceStore]) {
+	const page = window as Window & { browser?: typeof browser; chrome?: typeof browser }
+	const api = page.browser ?? page.chrome
+	if (!api) throw new Error("Extension API is unavailable")
+	const card = document.querySelector<HTMLElement>(`[data-voice="${CSS.escape(id)}"]`)
+	const button = card?.querySelector<HTMLButtonElement>(".danger")
+	if (!card || !button) throw new Error("Installed voice is missing from the catalog")
+	let notifications = 0
+	const changed: Parameters<typeof api.storage.onChanged.addListener>[0] = (changes, area) => {
+		const change: unknown = changes.voiceChange?.newValue
+		if (
+			area === "local" &&
+			change &&
+			typeof change === "object" &&
+			"id" in change &&
+			change.id === id &&
+			"deleted" in change &&
+			change.deleted === true
+		)
+			notifications++
+	}
+	api.storage.onChanged.addListener(changed)
+	const nativeTransaction = IDBDatabase.prototype.transaction
+	let aborted = false
+	IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parameters<typeof nativeTransaction>) {
+		const transaction = nativeTransaction.apply(this, args)
+		if (
+			!aborted &&
+			this.name === schema.database &&
+			args[1] === "readwrite" &&
+			transaction.objectStoreNames.contains(schema.store)
+		) {
+			aborted = true
+			queueMicrotask(() => transaction.abort())
+		}
+		return transaction
+	}
+	try {
+		button.click()
+		const deadline = performance.now() + 5000
+		for (;;) {
+			if (aborted && !button.disabled && card.textContent?.includes("could not be deleted")) break
+			if (performance.now() >= deadline) break
+			await new Promise((resolve) => {
+				setTimeout(resolve, 25)
+			})
+		}
+		if (!aborted || button.disabled || !card.textContent?.includes("could not be deleted"))
+			throw new Error("Failed deletion did not recover its inline action")
+		const db = await new Promise<IDBDatabase>((resolve, reject) => {
+			const request = indexedDB.open(schema.database, schema.databaseVersion)
+			request.addEventListener("success", () => resolve(request.result))
+			request.addEventListener("error", () => reject(request.error))
+		})
+		try {
+			const retained = await new Promise<IDBValidKey | undefined>((resolve, reject) => {
+				const request = db.transaction(schema.store).objectStore(schema.store).getKey(id)
+				request.addEventListener("success", () => resolve(request.result))
+				request.addEventListener("error", () => reject(request.error))
+			})
+			if (retained !== id || notifications !== 0)
+				throw new Error("Aborted deletion removed the voice or published a committed change")
+		} finally {
+			db.close()
+		}
+		return { retained: true, committedNotifications: notifications }
+	} finally {
+		IDBDatabase.prototype.transaction = nativeTransaction
+		api.storage.onChanged.removeListener(changed)
+	}
+}
+
+const checkAbortedVoiceDeletionInBrowser = abortVoiceDeletion
+
+function playerState() {
+	const play = document.querySelector<HTMLButtonElement>("#play")
+	const next = document.querySelector<HTMLButtonElement>("#next")
+	const status = document.querySelector<HTMLElement>("#status")
+	if (!play || !next || !status) throw new Error("Playback controls are missing")
+	return {
+		status: status.textContent,
+		canRetry: !play.disabled,
+		playLabel: play.getAttribute("aria-label"),
+		nextDisabled: next.disabled,
+		session: location.hash,
+	}
+}
+
+async function currentScope() {
+	const fixture = window as Window & typeof globalThis & { browser?: typeof browser; chrome?: typeof browser }
+	const extension = fixture.browser ?? fixture.chrome
+	if (!extension) throw new Error("Extension runtime is unavailable")
+	const response: unknown = await extension.runtime.sendMessage({
+		type: "reader",
+		session: location.hash.slice(1),
+		command: "document",
+	})
+	if (response == null || typeof response !== "object" || !("text" in response) || typeof response.text !== "string")
+		throw new Error("Reader did not return its current scope")
+	return response.text
+}
+
+function selectSource(selector: string) {
+	const element = document.querySelector(selector)
+	const selection = window.getSelection()
+	if (!element || !selection) throw new Error("Source selection fixture is unavailable")
+	selection.selectAllChildren(element)
+	const text = selection.toString()
+	if (!text.trim()) throw new Error("Source selection fixture is empty")
+	return text
+}
+
 test.describe.configure({ mode: "serial" })
 
 test.describe("chrome product probe", () => {
@@ -406,7 +694,6 @@ test.describe("chrome product probe", () => {
 	let cold: SpeechPerformance | undefined
 	let warm: SpeechPerformance | undefined
 	let liveSpeed: unknown
-	let recovery!: RecoveryDriver
 	let recoveredScope!: SelectionScope
 	let selectedText = ""
 	let mdCaptureMs = 0
@@ -429,6 +716,119 @@ test.describe("chrome product probe", () => {
 	const removeTab = (id: number) => voicesPage.evaluate(removeTabById, id)
 	const createTab = (url: string) => voicesPage.evaluate(createTabWithUrl, url)
 	const lastSpeechPerformance = () => voicesPage.evaluate(readLastSpeechPerformance)
+
+	const readSelectionFromMenu = async () => {
+		const result = await probeExtension({
+			type: "probe-context-menu",
+			tab: { id: tabId },
+			info: { menuItemId: "read-selection", pageUrl: server.url.href },
+		})
+		assert(result?.ok, `Selection menu failed: ${JSON.stringify(result)}`)
+	}
+
+	const failAndCheckRetry = async () => {
+		await playerFrame().evaluate(failNextPlaybackInBrowser)
+		let failed: Awaited<ReturnType<typeof playerState>> | undefined
+		await expect
+			.poll(
+				async () => {
+					failed = await playerFrame().evaluate(playerState)
+					return failed.status === playbackCopy.failed
+				},
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		if (!failed) throw new Error("Playback failure state is unavailable")
+		assert(failed.canRetry, "Playback failure disabled Play instead of offering recovery")
+	}
+
+	const assertScope = async (scope: SelectionScope) => {
+		await expect
+			.poll(async () => (await playerFrame().evaluate(currentScope)) === scope.text, { timeout: 60_000 })
+			.toBe(true)
+		assert(
+			(await playerFrame().evaluate(playerState)).session === scope.session,
+			"Selection recovery replaced the existing reader",
+		)
+	}
+
+	const recoverSelectionAfterFailure = async (selector: string, afterFailure?: () => Promise<void>) => {
+		const session = (await playerFrame().evaluate(playerState)).session
+		await failAndCheckRetry()
+		await afterFailure?.()
+		const text = await sourcePage.evaluate(selectSource, selector)
+		await playerFrame().locator("#play").click()
+		const scope = { text, session }
+		await assertScope(scope)
+		return scope
+	}
+
+	// Confirmed Overlay Play rule (AGENTS.md): after a selection finishes, Play
+	// continues into the following text and never repeats the selection; the
+	// selection replays only when no readable text follows. Both fixtures have
+	// following text, so Play must replace the finished selection scope with the
+	// continuation instead of replaying the selection.
+	const verifySelectionContinuation = async (scope: SelectionScope) => {
+		let ended: Awaited<ReturnType<typeof playerState>> | undefined
+		await expect
+			.poll(
+				async () => {
+					ended = await playerFrame().evaluate(playerState)
+					return ended.status === "Finished"
+				},
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		if (!ended) throw new Error("Finished selection state is unavailable")
+		assert(ended.nextDisabled, "Selection continued beyond its final sentence")
+		await playerFrame().locator("#play").click()
+		await expect
+			.poll(async () => (await playerFrame().evaluate(playerState)).playLabel === "Pause", { timeout: 60_000 })
+			.toBe(true)
+		let continuation: string | undefined
+		await expect
+			.poll(
+				async () => {
+					continuation = await playerFrame().evaluate(currentScope)
+					return continuation.trim() !== "" && continuation !== scope.text
+				},
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		if (!continuation) throw new Error("Selection continuation is unavailable")
+		assert(
+			!continuation.includes(scope.text),
+			"Play replayed the finished selection instead of continuing into the following text",
+		)
+		assert(
+			(await playerFrame().evaluate(playerState)).session === scope.session,
+			"Selection continuation replaced the existing reader",
+		)
+		return continuation
+	}
+
+	const recoverSelectionFromMenu = async (selector: string) => {
+		const session = (await playerFrame().evaluate(playerState)).session
+		await failAndCheckRetry()
+		const text = await sourcePage.evaluate(selectSource, selector)
+		await readSelectionFromMenu()
+		let recovered: Awaited<ReturnType<typeof playerState>> | undefined
+		await expect
+			.poll(
+				async () => {
+					recovered = await playerFrame().evaluate(playerState)
+					return recovered.status === "Reading" || recovered.status === "Press Play to start listening."
+				},
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		if (!recovered) throw new Error("Recovered selection state is unavailable")
+		if (recovered.status === "Press Play to start listening.") await playerFrame().locator("#play").click()
+		await expect
+			.poll(async () => (await playerFrame().evaluate(playerState)).playLabel === "Pause", { timeout: 60_000 })
+			.toBe(true)
+		await assertScope({ text, session })
+	}
 
 	const assertSetupView = async (frame: Frame, message: string) => {
 		assert(await frame.evaluate(setupIsOnlyView), message)
@@ -735,24 +1135,7 @@ test.describe("chrome product probe", () => {
 	test("a new selection recovers from a forced playback failure", async () => {
 		test.setTimeout(probeTimeout)
 		const frame = playerFrame()
-		recovery = {
-			player: async <T>(operation: () => T | Promise<T>): Promise<T> => playerFrame().evaluate(operation),
-			source: async <T>(operation: (selector: string) => T | Promise<T>, selector: string): Promise<T> =>
-				sourcePage.evaluate(operation, selector),
-			// A locator click is a trusted gesture, supplying user activation.
-			pressPlay: async () => {
-				await playerFrame().locator("#play").click()
-			},
-			readSelectionFromMenu: async () => {
-				const result = await probeExtension({
-					type: "probe-context-menu",
-					tab: { id: tabId },
-					info: { menuItemId: "read-selection", pageUrl: server.url.href },
-				})
-				assert(result?.ok, `Selection menu failed: ${JSON.stringify(result)}`)
-			},
-		}
-		recoveredScope = await recoverSelectionAfterFailure(recovery, "#warm-selection", async () => {
+		recoveredScope = await recoverSelectionAfterFailure("#warm-selection", async () => {
 			await sourcePage.setViewportSize({ width: 360, height: 600 })
 			await frame.waitForFunction(narrowBarFitsViewport, undefined, { timeout: 30_000 })
 			console.log(
@@ -831,9 +1214,9 @@ test.describe("chrome product probe", () => {
 		await waitWord("A")
 		await frame.locator("#next").click()
 		await frame.evaluate(clearProbeHighlights)
-		selectedText = await verifySelectionContinuation(recovery, recoveredScope)
+		selectedText = await verifySelectionContinuation(recoveredScope)
 		await waitWord("Good")
-		await recoverSelectionFromMenu(recovery, "#selection")
+		await recoverSelectionFromMenu("#selection")
 		console.log("The context-menu command recovered the existing reader from failure.")
 		await sourcePage.screenshot({ path: `${root}/.cache/product-probe/reading.png` })
 		await frame.locator("#play").click()

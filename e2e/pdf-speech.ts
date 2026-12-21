@@ -4,8 +4,9 @@ import type { WorkerCommand } from "@/speech/worker-protocol.ts"
 import { readingChunks } from "@/reading/chunks.ts"
 import { getVoice } from "@/speech/catalog.ts"
 import { instrumentModel } from "@/speech/instrument.ts"
-import { writeStoredVoice } from "@@/e2e/support/voice-fixtures.ts"
 import { browser } from "wxt/browser"
+
+import { writeStoredVoice } from "./voice-fixtures.ts"
 
 type WorkerReply = {
 	id: number
@@ -92,39 +93,4 @@ export async function checkSpeech(text: string, base: string) {
 	} finally {
 		worker.terminate()
 	}
-}
-
-export async function checkPdfSpeechInBrowser(base: string) {
-	const frame = document.querySelector<HTMLIFrameElement>("iframe")
-	if (!frame) throw Error("PDF player is missing")
-	const session = new URL(frame.src).hash.slice(1)
-	const host = window.readAloudHost
-	if (!host) throw Error("PDF reading host is unavailable")
-	const documentResponse = await host({ session, command: "document" })
-	if (!("text" in documentResponse) || typeof documentResponse.text !== "string")
-		throw Error("PDF document text is unavailable")
-	const full = documentResponse.text
-	const start = full.indexOf("This work was supported", full.indexOf("Acknowledgements"))
-	const end = full.slice(0, full.indexOf("This thesis", start)).trimEnd().length
-	if (start < 0 || end <= start) throw Error("Cross-page speech fixture missing")
-	await host({ session, command: "highlight", start, end })
-	const range = CSS.highlights?.get("read-aloud-current-word")?.values().next().value
-	if (!(range instanceof Range)) throw Error("Cross-page range could not be highlighted")
-	const selection = getSelection()
-	selection?.removeAllRanges()
-	selection?.addRange(range)
-	await host({ session, command: "selection" })
-	const selectedResponse = await host({ session, command: "document" })
-	if (!("text" in selectedResponse) || typeof selectedResponse.text !== "string")
-		throw Error("PDF selection text is unavailable")
-	const selected = selectedResponse.text
-	frame.contentDocument?.querySelector<HTMLButtonElement>("#close")?.click()
-	// Serialized copies cannot use imports. Read the page global instead.
-	const extension = (globalThis as unknown as { chrome: typeof browser }).chrome
-	const scriptUrl = new URL("pdf-speech.js", extension.runtime.getURL("/")).href
-	// The generated script has no types in this file. Cast the import to the check it exports.
-	const module = (await import(/* @vite-ignore */ scriptUrl)) as {
-		checkSpeech: (text: string, base: string) => Promise<unknown>
-	}
-	return module.checkSpeech(selected, base)
 }

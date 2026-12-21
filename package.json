@@ -21,7 +21,6 @@
 		"zip": "bun --bun run wxt zip --mv3",
 		"zip:firefox": "bun --bun run wxt zip --browser firefox --mv3",
 		"test:e2e": "bun --bun run playwright test",
-		"test:e2e:firefox": "bun test e2e",
 		"lint": "bun lint .",
 		"lint:fix": "bun lint --fix .",
 		"assets:store": "GENERATE_STORE_ASSETS=1 bun run test:e2e e2e/store-assets.spec.ts",

@@ -1,6 +1,6 @@
 import type { browser } from "wxt/browser"
 
-import { pageScript } from "@@/e2e/support/page-script.ts"
+import { pageScript } from "./page-script.ts"
 
 // Callers serialize this function and prepend it to the background bundle. Keep it self-contained.
 function installBackgroundProbe() {

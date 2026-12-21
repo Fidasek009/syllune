@@ -37,13 +37,13 @@ async function renderVoicePreviewInPage(input: { moduleUrl: string; base: string
 }
 
 // The old hash covered the bundled renderer plus the built runtime. The renderer is
-// bundled from the support source by the install hook below, so hashing that source
+// bundled from that source by the install hook below, so hashing that source
 // plus the sorted built runtime files approximates the same set.
 async function rendererSha256() {
 	if (rendererSha) return rendererSha
 	const hash = new Bun.CryptoHasher("sha256")
 	const source = "render-voice-preview.ts"
-	hash.update(`${source}\0`).update(await Bun.file(`${projectRoot}/e2e/support/${source}`).arrayBuffer())
+	hash.update(`${source}\0`).update(await Bun.file(`${projectRoot}/e2e/${source}`).arrayBuffer())
 	const runtimeRoot = `${projectRoot}/.output/chrome-mv3`
 	const runtimeFiles = (
 		await Array.fromAsync(new Bun.Glob("runtime/**/*").scan({ cwd: runtimeRoot, onlyFiles: true }))
@@ -81,7 +81,7 @@ test.use({
 	prepareExtensionDir: {
 		install: async (destination: string) => {
 			const built = await Bun.build({
-				entrypoints: [`${projectRoot}/e2e/support/render-voice-preview.ts`],
+				entrypoints: [`${projectRoot}/e2e/render-voice-preview.ts`],
 				outdir: destination,
 				naming: "render-voice-preview.js",
 				target: "browser",

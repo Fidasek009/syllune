@@ -12,8 +12,7 @@ bun = true
 shell = "bun"
 
 [test]
-# Bun 1.5 also matches ".spec." filenames, so Playwright suites under e2e/ are ignored here and run only through playwright.config.ts.
-pathIgnorePatterns = ["**/.output/**", "**/dist/**", "**/vendor/**", "**/results/**", "**/*.spec.ts"]
+pathIgnorePatterns = ["**/.output/**", "**/dist/**", "**/vendor/**", "**/results/**"]
 
 [fmt]
 printWidth = 120
@@ -206,7 +205,7 @@ no-restricted-imports = [
 # Callers specify T for the element<T> helpers. Replacing T with Element would lose the call-site types.
 [[lint.overrides]]
 files = [
-	"e2e/support/checks/pdf-selection.ts",
+	"e2e/pdf.spec.ts",
 	"src/entrypoints/pdf/main.ts",
 	"src/entrypoints/player/main.ts",
 	"src/entrypoints/voices/main.ts",
@@ -229,39 +228,28 @@ rules = { no-script-url = "off" }
 files = ["build/dependency-age-scanner.ts"]
 rules = { "typescript/no-unsafe-type-assertion" = "off" }
 
-# E2E tests and e2e/support helpers cross untyped browser transports. Chrome legs pass typed functions through Playwright page.evaluate; Firefox WebDriver legs serialize them through e2e/support/page-script.ts. Page-side sleeps do not call Bun.sleep.
-# Add new browser-driving e2e suites and e2e/support helpers to this list. Do not add other tooling files.
+# E2E tests and top-level e2e helpers cross untyped browser transports. Chrome specs pass typed functions through Playwright page.evaluate; probe-writer helpers serialize in-page probe functions into copied extension packages through e2e/page-script.ts. Page-side sleeps do not call Bun.sleep. Serialized in-spec functions stay self-contained and shadow spec-scope names (resolve, result, selection) instead of capturing them.
+# Add new browser-driving e2e suites and top-level e2e helpers to this list. Do not add other tooling files.
 [[lint.overrides]]
 files = [
-	"e2e/support/checks/store-reading.ts",
-	"e2e/support/observe-player-audio.ts",
-	"e2e/support/render-voice-preview.ts",
-	"e2e/support/checks/clean-code-pdf.ts",
-	"e2e/support/checks/continuous-entry.ts",
-	"e2e/support/checks/continuous-fixture.ts",
-	"e2e/support/checks/continuous-pdf.ts",
-	"e2e/support/continuous-web.ts",
-	"e2e/support/checks/pdf-indexing.ts",
-	"e2e/support/checks/pdf-selection.ts",
-	"e2e/support/checks/pdf-speech.ts",
-	"e2e/support/checks/player-controls.ts",
-	"e2e/support/checks/voice-deletion.ts",
-	"e2e/support/observe-context-menu.ts",
-	"e2e/support/observe-pdf-indexing.ts",
-	"e2e/support/pdf-page.ts",
+	"e2e/observe-player-audio.ts",
+	"e2e/render-voice-preview.ts",
+	"e2e/continuous-web.ts",
+	"e2e/pdf-speech.ts",
+	"e2e/observe-context-menu.ts",
+	"e2e/observe-pdf-indexing.ts",
 	"e2e/**/*.spec.ts",
-	"e2e/**/*.test.ts",
 	"e2e/fixtures.ts",
 	"playwright.config.ts",
 ]
-rules = { "quality/no-chained-type-assertions" = "off", "quality/no-object-parameters" = "off", "typescript/no-explicit-any" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-call" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/strict-boolean-expressions" = "off", "typescript/unbound-method" = "off", "unicorn/consistent-function-scoping" = "off", no-underscore-dangle = "off", "bun/prefer-builtin-sleep" = "off" }
+rules = { "quality/no-chained-type-assertions" = "off", "quality/no-object-parameters" = "off", "typescript/no-explicit-any" = "off", "typescript/no-unsafe-argument" = "off", "typescript/no-unsafe-assignment" = "off", "typescript/no-unsafe-call" = "off", "typescript/no-unsafe-member-access" = "off", "typescript/no-unsafe-return" = "off", "typescript/no-unsafe-type-assertion" = "off", "typescript/no-shadow" = "off", "typescript/strict-boolean-expressions" = "off", "typescript/unbound-method" = "off", "unicorn/consistent-function-scoping" = "off", no-underscore-dangle = "off", "bun/prefer-builtin-sleep" = "off" }
 
 # Playwright's fixture API types test.extend<TestArgs, WorkerArgs> with an empty test-args object when only worker fixtures exist.
 [[lint.overrides]]
 files = ["e2e/fixtures.ts", "playwright.config.ts"]
 rules = { "typescript/no-empty-object-type" = "off" }
 
-# E2E suites assert through assert() and check helpers from e2e/support, not expect() in the test body. The previews suite checks one voice only.
+# E2E suites assert through assert() and in-spec check helpers, not expect() in the test body. The previews suite checks one voice only.
 [[lint.overrides]]
 files = ["e2e/**/*.ts"]
 rules = { "bun:test/expect-expect" = "off", "bun:test/no-conditional-expect" = "off" }

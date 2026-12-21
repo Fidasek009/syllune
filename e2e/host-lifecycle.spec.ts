@@ -3,10 +3,10 @@ import type { browser } from "wxt/browser"
 
 import { instrumentModel } from "@/speech/instrument.ts"
 import { validateConfig, type VoiceConfig } from "@/speech/voice-config.ts"
-import { pageScript } from "@@/e2e/support/page-script.ts"
 import { resolve as resolvePath } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
+import { pageScript } from "./page-script.ts"
 
 type HostFixtureState = {
 	port?: ReturnType<typeof browser.runtime.connect>

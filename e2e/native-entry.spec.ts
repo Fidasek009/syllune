@@ -1,5 +1,4 @@
 import { getVoice } from "@/speech/catalog.ts"
-import { observePlayerAudio } from "@@/e2e/support/observe-player-audio.ts"
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test"
 import { $ } from "bun"
 import { ok as assert } from "node:assert/strict"
@@ -7,6 +6,7 @@ import { cp, mkdir, rm } from "node:fs/promises"
 import { resolve } from "node:path"
 
 import { expect, test } from "./fixtures.ts"
+import { observePlayerAudio } from "./observe-player-audio.ts"
 
 function selectionPoint() {
 	const rect = window.getSelection()?.getRangeAt(0).getClientRects()[0]
@@ -40,7 +40,7 @@ function readerDocument() {
 	return api.runtime.sendMessage({ type: "reader", session: location.hash.slice(1), command: "document" })
 }
 
-// Serialized with pageScript; observes real Audio elements.
+// Observes real Audio elements.
 function nativeEntryState() {
 	const probe = window as unknown as Window & { __probeAudio?: { elements: Array<HTMLAudioElement> } }
 	const error = document.documentElement.dataset.probeError ?? document.documentElement.dataset.probeRejection
@@ -65,7 +65,7 @@ async function copyProbeExtension(destination: string) {
 	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
 	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
 	const bundled = await Bun.build({
-		entrypoints: [projectRoot + "/e2e/support/voice-fixtures.ts"],
+		entrypoints: [projectRoot + "/e2e/voice-fixtures.ts"],
 		outdir: destination,
 		naming: "voice-fixtures.js",
 		target: "browser",
