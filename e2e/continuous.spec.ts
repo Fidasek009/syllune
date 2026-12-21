@@ -315,7 +315,7 @@ test.use({
 				(await playerHtml.text()).replace("<head>", '<head><script src="probe-continuous-entry.js"></script>'),
 			)
 			const built = await Bun.build({
-				entrypoints: [`${projectRoot}/e2e/continuous-web.ts`],
+				entrypoints: [`${projectRoot}/e2e/continuous-web.page.ts`],
 				outdir: directory,
 				target: "browser",
 			})

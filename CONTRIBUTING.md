@@ -38,7 +38,7 @@ A passing run verifies the supplied license and source materials. It does not pr
 
 ## Browser checks
 
-Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, top-level helpers: `e2e/observe-context-menu.ts`, `e2e/observe-pdf-indexing.ts`, `e2e/observe-player-audio.ts`, `e2e/page-script.ts`, `e2e/pdf-speech.ts`, plus the Bun.build entrypoint fixtures `e2e/continuous-web.ts`, `e2e/render-voice-preview.ts`, and `e2e/voice-fixtures.ts`). Check functions live in the spec files that use them. On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`; `e2e/fixtures.ts` launches it with `channel: "chromium"` and has no `chromeExecutable` fallback.
+Chrome e2e specs are Playwright Test suites in `e2e/*.spec.ts` (configuration: `playwright.config.ts`, fixtures: `e2e/fixtures.ts`, top-level helpers: `e2e/observe-context-menu.ts`, `e2e/observe-pdf-indexing.ts`, `e2e/observe-player-audio.ts`, `e2e/page-script.ts`, plus the Bun.build entrypoint page fixtures (`*.page.ts`, bundled and run inside the extension page): `e2e/continuous-web.page.ts`, `e2e/render-voice-preview.page.ts`, `e2e/voice-fixtures.page.ts`, and `e2e/pdf-speech.page.ts`). Check functions live in the spec files that use them. On a fresh machine, install Chromium once with `bun --bun run playwright install chromium`; `e2e/fixtures.ts` launches it with `channel: "chromium"` and has no `chromeExecutable` fallback.
 
 ```sh
 bun run test:e2e

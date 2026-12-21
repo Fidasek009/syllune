@@ -39,7 +39,7 @@ test.use({
 			if (speechCheck) {
 				await observePlayerAudio(extensionDir)
 				const built = await Bun.build({
-					entrypoints: [`${root}/e2e/pdf-speech.ts`],
+					entrypoints: [`${root}/e2e/pdf-speech.page.ts`],
 					outdir: extensionDir,
 					naming: "pdf-speech.js",
 					target: "browser",

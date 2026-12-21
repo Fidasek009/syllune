@@ -42,7 +42,7 @@ async function renderVoicePreviewInPage(input: { moduleUrl: string; base: string
 async function rendererSha256() {
 	if (rendererSha) return rendererSha
 	const hash = new Bun.CryptoHasher("sha256")
-	const source = "render-voice-preview.ts"
+	const source = "render-voice-preview.page.ts"
 	hash.update(`${source}\0`).update(await Bun.file(`${projectRoot}/e2e/${source}`).arrayBuffer())
 	const runtimeRoot = `${projectRoot}/.output/chrome-mv3`
 	const runtimeFiles = (
@@ -81,7 +81,7 @@ test.use({
 	prepareExtensionDir: {
 		install: async (destination: string) => {
 			const built = await Bun.build({
-				entrypoints: [`${projectRoot}/e2e/render-voice-preview.ts`],
+				entrypoints: [`${projectRoot}/e2e/render-voice-preview.page.ts`],
 				outdir: destination,
 				naming: "render-voice-preview.js",
 				target: "browser",

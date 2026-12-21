@@ -65,7 +65,7 @@ async function copyProbeExtension(destination: string) {
 	// With an existing empty destination, fs.cp copies the source contents into it, matching `cp -R src/. dest`.
 	await cp(`${projectRoot}/.output/chrome-mv3`, destination, { recursive: true })
 	const bundled = await Bun.build({
-		entrypoints: [projectRoot + "/e2e/voice-fixtures.ts"],
+		entrypoints: [projectRoot + "/e2e/voice-fixtures.page.ts"],
 		outdir: destination,
 		naming: "voice-fixtures.js",
 		target: "browser",

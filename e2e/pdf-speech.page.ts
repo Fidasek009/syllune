@@ -6,7 +6,7 @@ import { getVoice } from "@/speech/catalog.ts"
 import { instrumentModel } from "@/speech/instrument.ts"
 import { browser } from "wxt/browser"
 
-import { writeStoredVoice } from "./voice-fixtures.ts"
+import { writeStoredVoice } from "./voice-fixtures.page.ts"
 
 type WorkerReply = {
 	id: number

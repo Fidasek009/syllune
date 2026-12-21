@@ -233,9 +233,9 @@ rules = { "typescript/no-unsafe-type-assertion" = "off" }
 [[lint.overrides]]
 files = [
 	"e2e/observe-player-audio.ts",
-	"e2e/render-voice-preview.ts",
-	"e2e/continuous-web.ts",
-	"e2e/pdf-speech.ts",
+	"e2e/render-voice-preview.page.ts",
+	"e2e/continuous-web.page.ts",
+	"e2e/pdf-speech.page.ts",
 	"e2e/observe-context-menu.ts",
 	"e2e/observe-pdf-indexing.ts",
 	"e2e/**/*.spec.ts",
