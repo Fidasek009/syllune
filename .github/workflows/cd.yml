@@ -82,7 +82,7 @@ jobs:
       - name: Obtain short-lived Chrome publishing token
         if: inputs.store == 'all' || inputs.store == 'chrome'
         id: chrome-auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
         with:
           workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.CHROME_SERVICE_ACCOUNT_EMAIL }}
@@ -148,7 +148,7 @@ jobs:
       - name: Obtain short-lived Chrome publishing token
         if: matrix.browser == 'chrome'
         id: chrome-auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
         with:
           workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.CHROME_SERVICE_ACCOUNT_EMAIL }}
