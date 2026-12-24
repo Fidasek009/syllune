@@ -38,7 +38,7 @@
 		"eslint-plugin-no-only-tests": "3.4.0",
 		"p-limit": "7.3.3",
 		"protobufjs": "8.8.1",
-		"typescript": "7.0.2",
+		"typescript": "7.1.2",
 		"web-ext": "10.10.0",
 		"wxt": "0.21.5"
 	},
